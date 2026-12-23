@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   test:
+    name: Test and build on macOS
     if: github.repository == 'sbabicz-labs/usbtrail'
     runs-on: nscloud-macos-goldengate-arm64-6x14
     timeout-minutes: 10

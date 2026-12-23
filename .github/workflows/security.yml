@@ -1,0 +1,58 @@
+name: Swift security review
+
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency:
+  group: usbtrail-codeql
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: CodeQL extended security checks
+    if: github.repository == 'sbabicz-labs/usbtrail' && github.ref == 'refs/heads/main'
+    # CodeQL needs a traced Swift build, which requires macOS 26 and Xcode 26.
+    runs-on: nscloud-macos-tahoe-arm64-6x14
+    timeout-minutes: 20
+    steps:
+      - name: Verify the Apple toolchain and check out the selected commit
+        run: |
+          for app in /Applications/Xcode_26*.app; do
+            if test -x "$app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"; then
+              compiler="$app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+              codesign --verify --strict '-R=anchor apple' "$compiler"
+              shasum -a 256 "$compiler"
+            fi
+          done
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcrun swift --version
+          git init -q .
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Verify the CodeQL bundle before extraction
+        env:
+          CODEQL_SHA256: 28d9d65c3f477c859927e6c1cc6b52ae9c8939b310876ab130e862634cdff4ad
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --disable --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
+            https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-osx64.tar.gz \
+            -o codeql.tar.gz
+          printf '%s  codeql.tar.gz\n' "$CODEQL_SHA256" | shasum -a 256 -c -
+          tar -xzf codeql.tar.gz
+          "$RUNNER_TEMP/codeql/codeql" version
+
+      - name: Analyze the Swift build
+        run: |
+          codeql="$RUNNER_TEMP/codeql/codeql"
+          database="$RUNNER_TEMP/usbtrail-db"
+          report="$RUNNER_TEMP/review.sarif"
+          "$codeql" database create "$database" --language=swift \
+            --command="$(xcrun --find swift) build --arch arm64 --build-system native -c release"
+          "$codeql" database analyze "$database" codeql/swift-queries:codeql-suites/swift-security-extended.qls \
+            --threads=4 --ram=8192 --format=sarifv2.1.0 --output="$report"
+          jq '.runs[] | {rules: (.tool.driver.rules | length), findings: [.results[].ruleId]}' "$report"
+          jq -e '(.runs | length) > 0 and all(.runs[]; (.tool.driver.rules | length) > 0 and (.results | length) == 0)' "$report"
