@@ -12,7 +12,7 @@ swift build -c release
 .build/release/usbtrail
 ```
 
-Try `usbtrail list` for one snapshot. Press **Ctrl-C** to stop the live view.
+Try `usbtrail list` for one snapshot. Press **Ctrl-C** to stop the live view. With packet capture available, `usbtrail` groups data completions by endpoint every half second. Use `usbtrail --all` to see individual transfers, including submissions.
 
 ## What the lines mean
 

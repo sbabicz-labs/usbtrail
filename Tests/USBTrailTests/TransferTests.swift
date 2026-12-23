@@ -57,7 +57,22 @@ final class TransferTests: XCTestCase {
         }
     }
 
-    func testFailedCompletionDoesNotAuthorizeAReview() throws {
+    func testLiveViewGroupsOnlySuccessfulDataCompletions() throws {
+        decoder.summarize = true
+        let bytes = [UInt8](repeating: 1, count: 16)
+        for _ in 0..<3 {
+            XCTAssertTrue(try decoder.decode(frame(bytes, endpointType: 2), on: state).isEmpty)
+            XCTAssertTrue(try decoder.decode(frame(bytes, reply: true, endpointType: 2), on: state).isEmpty)
+        }
+        let failed = frame([], reply: true, endpointType: 2, status: 5)
+        XCTAssertEqual(try decoder.decode(failed, on: state)[0].kind, .error)
+        let setup = frame([0, 9, 1, 0, 0, 0, 0, 0])
+        XCTAssertEqual(try decoder.decode(setup, on: state)[0].kind, .request)
+        XCTAssertEqual(decoder.flush(), [Event(.activity, "Bus 1 #4", "BULK IN ep2 · 3 transfers · 48 B")])
+        XCTAssertTrue(decoder.flush().isEmpty)
+    }
+
+    func testFailedCompletionDoesNotReportInterfaces() throws {
         _ = try decoder.decode(frame([128, 6, 0, 2, 0, 0, 18, 0]), on: state)
         let failed = frame([9, 2, 18, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0], reply: true, status: 5)
         let result = try decoder.decode(failed, on: state)

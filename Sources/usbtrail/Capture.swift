@@ -33,7 +33,10 @@ final class Capture {
         handle = capture
     }
 
-    init(interface: String) throws {
+    func flush() -> [Event] { decoder.flush() }
+
+    init(interface: String, summarize: Bool) throws {
+        decoder.summarize = summarize
         var error = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
         guard let capture = pcap_open_live(interface, Int32(Self.limit), 0, 50, &error) else {
             throw Failure(clean(String(cString: error)))

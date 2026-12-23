@@ -5,6 +5,7 @@ let usage = """
 usbtrail  ·  USB-C activity on your Mac
 
   usbtrail              Watch ports, devices and available USB transfers
+  usbtrail --all        Show each transfer instead of grouping data by endpoint
   usbtrail list         Show current ports and devices once
   usbtrail read FILE    Replay a Darwin USB pcap or pcapng file (- for stdin)
   usbtrail demo         Try a synthetic device session without hardware
@@ -55,7 +56,7 @@ func replay(_ file: String) throws {
     var records = 0
     let state = Snapshot()
     while true {
-        let count = try capture.drain(on: state, emit: display)
+        let count = try autoreleasepool { try capture.drain(on: state, emit: display) }
         guard count > 0 else { break }
         records += count
     }
@@ -63,7 +64,7 @@ func replay(_ file: String) throws {
     print("\(records) USB records")
 }
 
-func monitor(once: Bool) throws {
+func monitor(once: Bool, all: Bool = false) throws {
     var state = try Snapshot.current()
     title(once ? "SNAPSHOT" : "LIVE", once ? "Local USB registry" : "Connect a USB-C accessory · Ctrl-C to stop")
     state.changes(from: nil).forEach(show)
@@ -79,8 +80,9 @@ func monitor(once: Bool) throws {
     do {
         for name in try Capture.interfaces() {
             do {
-                captures[name] = try Capture(interface: name)
-                show(Event(.info, name, "Live USB transfers · payloads hidden"))
+                captures[name] = try Capture(interface: name, summarize: !all)
+                let mode = all ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
+                show(Event(.info, name, mode))
             } catch {
                 show(Event(.error, name, "\(error)"))
             }
@@ -95,6 +97,7 @@ func monitor(once: Bool) throws {
     while true {
         try autoreleasepool {
             if ProcessInfo.processInfo.systemUptime >= next {
+                for capture in captures.values { capture.flush().forEach(show) }
                 let current = try Snapshot.current()
                 current.changes(from: state).forEach(show)
                 state = current
@@ -119,6 +122,7 @@ do {
     let args = Array(CommandLine.arguments.dropFirst())
     switch args {
     case []: try monitor(once: false)
+    case ["--all"]: try monitor(once: false, all: true)
     case ["list"]: try monitor(once: true)
     case ["demo"]:
         title("DEMO", "Synthetic USB-C session · no hardware access")

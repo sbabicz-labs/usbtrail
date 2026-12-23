@@ -9,6 +9,17 @@ struct Transfers {
     }
 
     private var descriptors: [Request: UInt8] = [:]
+    private var activity: [String: (source: String, pipe: String, count: Int, bytes: UInt64)] = [:]
+    var summarize = false
+
+    mutating func flush() -> [Event] {
+        defer { activity.removeAll(keepingCapacity: true) }
+        return activity.keys.sorted().compactMap { key in
+            guard let row = activity[key] else { return nil }
+            let noun = row.count == 1 ? "transfer" : "transfers"
+            return Event(.activity, row.source, "\(row.pipe) · \(row.count) \(noun) · \(row.bytes) B")
+        }
+    }
 
     mutating func decode(_ bytes: [UInt8], on state: Snapshot) throws -> [Event] {
         guard bytes.count >= 32, bytes[1] == 1, bytes[3] <= 1, bytes[29] < 128,
@@ -24,7 +35,18 @@ struct Transfers {
         let transfer = ["CTRL", "ISO", "BULK", "INTR"][Int(bytes[31])]
         let source = state.source(location, Int(bytes[29]))
         let failed = !submit && status != 0
-        var detail = "\(transfer) \(direction) ep\(endpoint) · \(amount) B"
+        let pipe = "\(transfer) \(direction) ep\(endpoint)"
+        if summarize, bytes[31] != 0, !failed {
+            if !submit {
+                let key = "\(source) \(pipe)"
+                var row = activity[key] ?? (source, pipe, 0, 0)
+                row.count += 1
+                row.bytes += UInt64(amount)
+                activity[key] = row
+            }
+            return []
+        }
+        var detail = "\(pipe) · \(amount) B"
         var flags = [Event]()
         if failed { detail += String(format: " · status 0x%08x", status) }
 
