@@ -11,7 +11,7 @@ func demo(_ emit: (Event) -> Void) throws {
         previous = state
     }
     update()
-    state.ports[2] = Port(connected: true, transports: ["CC", "USB3"], authorization: "allowed")
+    state.ports[2] = Port(connected: true, transports: ["CC", "USB3"], authorization: "granted")
     update()
 
     var decoder = Transfers()

@@ -33,7 +33,17 @@ final class Capture {
         handle = capture
     }
 
-    func flush() -> [Event] { decoder.flush() }
+    private var dropped: UInt32 = 0
+
+    func flush(interface: String) -> [Event] {
+        var events = decoder.flush()
+        var stats = pcap_stat()
+        if pcap_stats(handle, &stats) == 0, stats.ps_drop != dropped {
+            dropped = stats.ps_drop
+            events.append(Event(.error, interface, "Capture incomplete · \(dropped) records dropped so far"))
+        }
+        return events
+    }
 
     init(interface: String, summarize: Bool) throws {
         decoder.summarize = summarize
@@ -65,7 +75,9 @@ final class Capture {
             guard status == 1, let meta = header?.pointee, let data else {
                 throw Failure(clean(String(cString: pcap_geterr(handle))))
             }
-            let size = min(Int(meta.caplen), Self.limit)
+            var size = min(Int(meta.caplen), Self.limit)
+            // Bulk, interrupt and isochronous data need only the transport header.
+            if size >= 32, data[31] != 0 { size = min(size, max(32, Int(data[2]))) }
             let bytes = Array(UnsafeBufferPointer(start: data, count: size))
             let date = Date(timeIntervalSince1970: Double(meta.ts.tv_sec) + Double(meta.ts.tv_usec) / 1_000_000)
             for event in try decoder.decode(bytes, on: state) { emit(event, date) }

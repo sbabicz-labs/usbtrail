@@ -74,6 +74,7 @@ func reviews(_ functions: Set<Function>, at source: String) -> [Event] {
 
 struct Port: Equatable {
     let connected: Bool
+    var connectionCount: UInt64?
     var transports: [String] = []
     var authorization: String?
     var blocked: [String] = []
@@ -81,7 +82,7 @@ struct Port: Equatable {
     var failedAuthentication: [String] = []
 
     var summary: String {
-        guard connected else { return "Open" }
+        guard connected else { return "Idle" }
         var fields = [transports.isEmpty ? "Connected" : transports.joined(separator: " + ")]
         if let power { fields.append(power) }
         if let authorization { fields.append("approval \(authorization)") }
@@ -94,6 +95,8 @@ struct Port: Equatable {
         guard connected else { return events }
         if !blocked.isEmpty {
             events.append(Event(.review, source, "Not authorized · \(blocked.joined(separator: ", "))"))
+        } else if let authorization, ["denied", "unauthorized", "blocked"].contains(authorization) {
+            events.append(Event(.review, source, "macOS reported accessory access \(authorization)"))
         }
         for transport in failedAuthentication {
             events.append(Event(.review, source, "\(transport) authentication failed · verify the accessory"))
@@ -147,6 +150,10 @@ struct Snapshot {
             guard let port = ports[number], port != old.ports[number] else { continue }
             let kind: Event.Kind
             if let previous = old.ports[number] {
+                if previous.connected == port.connected, let count = port.connectionCount,
+                   let last = previous.connectionCount, count > last {
+                    events.append(Event(.info, "USB-C \(number)", "Connection count rose by \(count - last) between samples"))
+                }
                 kind = previous.connected == port.connected ? .link : (port.connected ? .plug : .unplug)
             } else {
                 kind = .port

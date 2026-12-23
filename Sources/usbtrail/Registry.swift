@@ -73,7 +73,7 @@ extension Snapshot {
         guard values["PortTypeDescription"] as? String == "USB-C",
               let number = values["PortNumber"] as? Int,
               let connected = values["ConnectionActive"] as? Bool else { return }
-        var port = Port(connected: connected)
+        var port = Port(connected: connected, connectionCount: values["ConnectionCount"] as? UInt64)
         if connected {
             port.transports = (values["TransportsActive"] as? [String] ?? []).map(clean).sorted()
             port.blocked = (values["TransportsUnauthorized"] as? [String] ?? []).map(clean).sorted()

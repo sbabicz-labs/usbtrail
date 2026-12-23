@@ -2,6 +2,7 @@
 .swiftpm/
 .serena/
 .DS_Store
-*.pcap
-*.pcapng
+*.pcap*
 *.cap
+*.cap.gz
+/usbtrail

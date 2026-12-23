@@ -45,7 +45,11 @@ func display(_ event: Event, _ time: Date) {
     let stamp = style(clock.string(from: time), "90")
     let tag = style(event.kind.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0), tint)
     let source = event.source + String(repeating: " ", count: max(0, 12 - event.source.count))
-    print("\(stamp)  \(tag)  \(style(source, "1"))  \(event.detail)")
+    var window = winsize()
+    let wrap = terminal && ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) == 0 && window.ws_col > 0
+        && 25 + source.count + event.detail.count > Int(window.ws_col)
+    let gap = wrap ? "\n  " : "  "
+    print("\(stamp)  \(tag)  \(style(source, "1"))\(gap)\(event.detail)")
 }
 
 func show(_ event: Event) { display(event, Date()) }
@@ -72,34 +76,39 @@ func monitor(once: Bool, all: Bool = false) throws {
         show(Event(.info, "Ports", "No USB-C port state exposed · using USB bus IDs"))
     }
     if state.devices.isEmpty {
-        show(Event(.info, "Devices", "No external USB devices enumerated"))
+        show(Event(.info, "Devices", "No external USB devices detected"))
     }
     guard !once else { return }
 
     var captures = [String: Capture]()
-    do {
-        for name in try Capture.interfaces() {
-            do {
-                captures[name] = try Capture(interface: name, summarize: !all)
-                let mode = all ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
-                show(Event(.info, name, mode))
-            } catch {
-                show(Event(.error, name, "\(error)"))
+    func connectInterfaces() {
+        do {
+            for name in try Capture.interfaces() where captures[name] == nil {
+                do {
+                    captures[name] = try Capture(interface: name, summarize: !all)
+                    let mode = all ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
+                    show(Event(.info, name, mode))
+                } catch {
+                    show(Event(.error, name, "\(error)"))
+                }
             }
+        } catch {
+            show(Event(.error, "Capture", "\(error)"))
         }
-    } catch {
-        show(Event(.error, "Capture", "\(error)"))
     }
+    connectInterfaces()
     if captures.isEmpty {
-        show(Event(.info, "Packets", "No accessible XHC interface · use 'usbtrail read FILE' for transfers"))
+        show(Event(.info, "Packets", "XHC unavailable · try usbtrail read FILE"))
     }
     var next = ProcessInfo.processInfo.systemUptime + 0.5
     while true {
         try autoreleasepool {
             if ProcessInfo.processInfo.systemUptime >= next {
-                for capture in captures.values { capture.flush().forEach(show) }
+                for (name, capture) in captures { capture.flush(interface: name).forEach(show) }
                 let current = try Snapshot.current()
-                current.changes(from: state).forEach(show)
+                let events = current.changes(from: state)
+                events.forEach(show)
+                if events.contains(where: { $0.kind == .plug || $0.kind == .attach }) { connectInterfaces() }
                 state = current
                 next = ProcessInfo.processInfo.systemUptime + 0.5
             }

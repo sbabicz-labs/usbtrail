@@ -21,6 +21,18 @@ final class RegistryTests: XCTestCase {
         XCTAssertTrue(update.last!.detail.contains("authentication failed"))
     }
 
+    func testShortConnectionAndExplicitDenial() {
+        var earlier = Snapshot()
+        earlier.ports[2] = Port(connected: false, connectionCount: 4)
+        var later = earlier
+        later.ports[2]?.connectionCount = 5
+        XCTAssertEqual(later.changes(from: earlier).first?.detail, "Connection count rose by 1 between samples")
+        later.ports[2] = Port(connected: true, authorization: "denied")
+        XCTAssertEqual(later.changes(from: earlier).map(\.kind), [.plug, .review])
+        later.ports[2] = Port(connected: true, authorization: "not required")
+        XCTAssertEqual(later.changes(from: earlier).map(\.kind), [.plug])
+    }
+
     func testIdentityAndSanitization() throws {
         let values: Properties = [
             "locationID": NSNumber(value: 0x02132000), "idVendor": NSNumber(value: 0x1209),
