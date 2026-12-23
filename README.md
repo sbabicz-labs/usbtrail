@@ -18,26 +18,59 @@ In an empty directory, download the executable, verify its SHA-256 and try a sim
 
 ```sh
 curl -fL https://github.com/sbabicz-labs/usbtrail/releases/download/v1.0.0/usbtrail -o usbtrail &&
-printf '%s  usbtrail\n' 'e0a04065f4e3b2fa8133dc1388d063b2ff2c2371f8e83273cdba827ff0d77783' | shasum -a 256 -c - &&
+printf '%s  usbtrail\n' '4bc729a64320c72240c21945b9dfc812e9d38f92c77e6658c032c6b97a6476f1' | shasum -a 256 -c - &&
 chmod u+x usbtrail &&
 ./usbtrail demo
 ```
 
-Now start the live watch, plug in a device and press **Ctrl-C** when finished.
+Now find the port number, start the watch and plug in your accessory. Replace `2` with the connector you want. Press **Ctrl-C** to stop.
 
 ```sh
-./usbtrail
+./usbtrail list
+./usbtrail watch --port 2
 ```
 
-| Command | Use it to |
-| --- | --- |
-| `./usbtrail list` | Inspect current ports and devices once. |
-| `./usbtrail` | Watch for changes. When capture is available, see control requests immediately and data totals by endpoint every half second. |
-| `./usbtrail --all` | Print individual submissions and completions, including high-volume data transfers. |
-| `./usbtrail read ssd.pcapng` | Replay a [Darwin USB](https://www.tcpdump.org/linktypes/LINKTYPE_USB_DARWIN.html) pcap or pcapng file, link type 266. Use `-` for standard input. |
-| `./usbtrail demo` | Run the device and packet decoders on synthetic events without accessing hardware. |
+## Choose a connector
 
-Output is plain text in a pipe. Set `NO_COLOR=1` to turn off color in Terminal.
+| Command | What it does |
+| --- | --- |
+| `./usbtrail list` | Lists all known USB-C ports, including idle ones, and current USB devices. |
+| `./usbtrail list --connected` | Hides idle ports. An attached charger may have no USB data device. |
+| `./usbtrail list --port 2` | Inspects one connector and the devices behind its hub. |
+| `./usbtrail config --port 2` | Saves USB-C 2 for future watches. Run `./usbtrail config` to see the setting and file. |
+| `./usbtrail` | Watches the saved connector, or all connectors by default. |
+| `./usbtrail --port 3 --seconds 15` | Watches a different port for 15 seconds without changing the saved choice. |
+| `./usbtrail --port all` | Watches every port for this session. Use `./usbtrail config --port all` to clear the saved selection. |
+| `./usbtrail --port 2 --all` | Shows individual USB transfers on port 2 where capture is available. |
+| `./usbtrail read ssd.pcapng` | Replays a [Darwin USB](https://www.tcpdump.org/linktypes/LINKTYPE_USB_DARWIN.html) pcap or pcapng, link type 266. Use `-` for standard input. |
+
+The configuration file is `~/.config/usbtrail/config.json`, or `$XDG_CONFIG_HOME/usbtrail/config.json` when that directory is set to an absolute path. Use `{"port":2}` for USB-C 2 and `{}` for every connector. Only the live watch loads this default. A damaged file or unavailable selection stops that watch. `list` remains available for discovery.
+
+A physical connector can have separate USB 2 and USB 3 routes. usbtrail uses the routes macOS reports to filter devices and their hub descendants. For a selected port, it applies the filter in libpcap before decoding. Unmapped devices and shared controller totals are excluded. Without a route, it shows only available connector events. A saved trace has its own bus numbering, so `read` rejects `--port`.
+
+## Use with an agent
+
+Open this checkout on the Mac in Codex. The [`$usbtrail` skill](.agents/skills/usbtrail/SKILL.md) lives in the [repository skill directory](https://learn.chatgpt.com/docs/build-skills). Other agents can start with [AGENTS.md](AGENTS.md).
+
+Try either prompt.
+
+> Use $usbtrail to list connected ports. Explain unexpected device functions.
+
+> Use $usbtrail to watch USB-C 2 for 15 seconds. Tell me what changed and whether any transfers were visible. Leave my settings alone.
+
+For direct use, add `--json`. The commands below require no interactive input.
+
+```sh
+./usbtrail list --connected --json
+./usbtrail watch --port 2 --seconds 10 --json
+./usbtrail demo --json
+```
+
+- `list` returns a JSON array. An empty connected list is `[]`. A `PORT` row includes the physical `port` and `link.connected`. Look for `device.functions` on device rows.
+- `config --json` returns an object. A `null` port means all connectors.
+- Watch, demo and replay emit one JSON object per line. Each event has `kind`, `source`, `detail` and a Unix `timestamp` in seconds. Transfer rows include direction, endpoint, status, bytes and count under `transfer`. Fields without evidence are omitted.
+- Check stderr and the exit code for command errors. Check `INFO` and `ERROR` events for coverage gaps during a watch. Use `--all` to see individual records. The default groups completed data transfers by endpoint every half second.
+- Piped text is color-free. Set `NO_COLOR=1` to turn off color in Terminal.
 
 ## What the lines mean
 
@@ -60,7 +93,7 @@ Port mapping depends on the Mac. `Bus 1 #4` identifies a bus and temporary devic
 
 The system libpcap supplies host transfer records. `IN` goes toward the Mac and `OUT` toward the device. The byte count is requested on `SUBMIT` and completed on `DONE`. The CLI matches control requests to descriptor replies to recognize [USB interface classes](https://www.usb.org/defined-class-codes). It does not measure electrical signals or decode raw USB Power Delivery traffic. Keep macOS security protections enabled.
 
-**Privacy.** Use only your own devices and traces. Live capture covers the accessible USB controllers on the Mac. usbtrail never opens a device for control, sends traffic, saves a capture or uploads data. It omits transfer contents and serial number descriptors from output. Product names are device-provided and can still be identifying. Treat traces and terminal output as private.
+**Privacy.** Use only your own devices and traces. With no port selected, live capture covers the accessible USB controllers on the Mac. usbtrail never opens a device for control, sends traffic, saves a capture or uploads data. It omits transfer contents and serial number descriptors from output. Product names are device-provided and can still be identifying. Treat traces and terminal output as private.
 
 ## Build from source
 
@@ -72,6 +105,8 @@ swift build -c release
 .build/release/usbtrail demo
 .build/release/usbtrail
 ```
+
+Run [`scripts/build-macos.sh`](scripts/build-macos.sh) from the repository root for the universal distribution build at `.build/dist/usbtrail`. The script compiles both CPU architectures, signs locally and prints the SHA-256.
 
 [CI](.github/workflows/ci.yml) runs on the [smallest native macOS Namespace runner](https://namespace.so/docs/reference/github-actions/runner-configuration), with 6 vCPUs and 14 GB of memory. It fetches the exact push SHA and checks the Apple signature and SHA-256 of the Swift compiler before testing and building both architectures. No third-party actions run. Release tags are protected against updates and deletion, and release assets are immutable.
 
