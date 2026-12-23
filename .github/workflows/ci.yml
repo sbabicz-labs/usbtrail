@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.repository == 'sbabicz-labs/usbtrail'
+    runs-on: nscloud-macos-goldengate-arm64-6x14
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact public commit
+        run: |
+          git init -q .
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Verify the Swift compiler
+        env:
+          SWIFTC_SHA256: c90fc92073e78cd2b3c65efcacf65acfaf4290b02f7a9d301853563b85f4a993
+        run: |
+          for app in /Applications/Xcode{_27.1,,_*}.app; do
+            test -d "$app" || continue
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            compiler="$(xcrun --find swiftc)"
+            digest="$(shasum -a 256 "$compiler")"
+            echo "$digest"
+            if [[ "${digest%% *}" = "$SWIFTC_SHA256" ]]; then
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              xcrun swift --version
+              exit 0
+            fi
+          done
+          echo "No installed Xcode matches the pinned Swift compiler" >&2
+          exit 1
+
+      - name: Test and build a universal Mac executable
+        run: |
+          xcrun swift test -Xswiftc -warnings-as-errors
+          xcrun swift build -c release --arch arm64 --arch x86_64
+          bin="$(xcrun swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/usbtrail"
+          lipo -archs "$bin" | grep -w arm64
+          lipo -archs "$bin" | grep -w x86_64
+          "$bin" demo > "$RUNNER_TEMP/demo.txt"
+          grep -q 'GET_DESCRIPTOR Device' "$RUNNER_TEMP/demo.txt"
+          grep -q 'Storage also exposes a keyboard' "$RUNNER_TEMP/demo.txt"
+          "$bin" list > /dev/null

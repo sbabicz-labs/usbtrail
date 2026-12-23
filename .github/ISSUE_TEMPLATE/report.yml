@@ -1,0 +1,20 @@
+name: USBTrail feedback
+description: Report a problem or request a change.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out captures, serial numbers, device names, file paths and personal data.
+        Describe the behavior in your own words. This project does not accept patches or pull requests.
+  - type: input
+    id: environment
+    attributes:
+      label: Mac and usbtrail version
+      description: Include your macOS version, chip family and the release tag or commit.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened and what would you like to see?
+      description: Mention the command and accessory type. If possible, use the synthetic demo to reproduce the problem.
+    validations:
+      required: true

@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+.serena/
+.DS_Store
+*.pcap
+*.pcapng
+*.cap
