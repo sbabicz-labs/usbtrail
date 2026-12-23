@@ -1,6 +1,6 @@
 # Security review · usbtrail v1.2.0
 
-23 December 2026 · [Release and SHA-256 manifest](https://github.com/sbabicz-labs/usbtrail/releases/tag/v1.2.0) · [CycloneDX SBOM](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.2.0/usbtrail.cdx.json)
+23 December 2026 · [Source](https://github.com/sbabicz-labs/usbtrail/commit/e8ab4fbf3f546a74586ac8ce958beb7ab17b5527) · [Release and SHA-256 manifest](https://github.com/sbabicz-labs/usbtrail/releases/tag/v1.2.0) · [CycloneDX SBOM](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.2.0/usbtrail.cdx.json)
 
 This update adds a USB 2.0 packet reader, expands Darwin transfer decoding and queries endpoint properties. The review focused on untrusted capture files, accidental disclosure, live port selection and update notices.
 
@@ -21,6 +21,9 @@ This update adds a USB 2.0 packet reader, expands Darwin transfer decoding and q
 | CLI | A connected accessory reported six unique endpoints on one port and none on the other two. Demo opt-in, saved port retention, notification suppression and rejection of an incorrect install checksum passed. |
 | Record handling | Two [Wireshark traces](https://wiki.wireshark.org/SampleCaptures#usb-packets-with-darwin-macos-etc-headers) yielded 476 host records and 238 matched completions. Four [Packetry captures](https://github.com/greatscottgadgets/packetry/tree/f63dc4a893e9f33649372229d36c8297e6c004d5/tests) yielded 16,303 packets. The bad-CRC and bad-cable files yielded 3 and 8 checksum errors respectively. The other two had none. Two generated streams exercised a further 12,000 records. |
 | Static checks | Strict SwiftLint, Clang header checks, ShellCheck, actionlint with both Namespace labels, offline zizmor and Gitleaks passed. No third-party Swift packages were added. |
+| Reproducibility | A clean checkout produced byte-identical universal binaries and CycloneDX 1.6 inventories. [GitHub release verification](https://cli.github.com/manual/gh_release_verify-asset) passed for all five assets. The binary SHA-256 is `bdf253d64d88aa78ff29b349f2307a487e0edde0dc57d3f16e6682b1ca46b81e`. |
+| Inventory | The SBOM matches the release commit and executable. Grype 0.124.0 reported zero matches and zero exclusions using the 23 December database. The inventory covers 18 direct macOS dependencies. |
+| Published release | The pinned installer passed in zsh and Bash. An interactive copy of v1.1.0 detected v1.2.0 from GitHub. The new build stayed quiet. An interrupted download left the previous executable intact. After a retry, the in-place update installed the exact published bytes, preserved port 2 and skipped a second installation. |
 
 This Mac had no accessible XHC interface. Live packet delivery, a physical unplug during a watch and execution on an Intel Mac remain unverified. The packet tests used replay and standard input. The local checks incurred no Namespace runner usage. The earlier CodeQL run below predates the packet reader.
 

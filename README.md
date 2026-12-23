@@ -33,6 +33,13 @@ Inspect USB-C devices on your Mac. Find the connector, see which endpoints it ex
 
 The binary is ad hoc signed with the hardened runtime enabled. Apple has not notarized it. You can also [build from source](#build-from-source). If your shell cannot find `usbtrail`, run `export PATH="$HOME/.local/bin:$PATH"` or use the full path.
 
+For an additional [GitHub attestation check](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity), use an authenticated GitHub CLI to verify the immutable release and the installed binary.
+
+```sh
+gh release verify v1.2.0 -R sbabicz-labs/usbtrail &&
+gh release verify-asset v1.2.0 "$HOME/.local/bin/usbtrail" -R sbabicz-labs/usbtrail
+```
+
 ## Find a port and watch
 
 ```sh
@@ -119,7 +126,13 @@ Open the `usbtrail` folder in Codex on the Mac you want to inspect. The [`$usbtr
 
 Install the verified binary above or let the agent build it locally with the Xcode command line tools. An agent should run `usbtrail update --check --json` when you request a version check. It should only install a release when you explicitly request the update.
 
-The [immutable release](https://github.com/sbabicz-labs/usbtrail/releases/tag/v1.2.0) includes the exact source commit and binary SHA-256.
+To pin the CLI source and agent skill to [v1.2.0](https://github.com/sbabicz-labs/usbtrail/commit/e8ab4fbf3f546a74586ac8ce958beb7ab17b5527), run this from the parent directory before opening Codex.
+
+```sh
+git clone --no-checkout https://github.com/sbabicz-labs/usbtrail.git &&
+cd usbtrail &&
+git checkout --detach e8ab4fbf3f546a74586ac8ce958beb7ab17b5527
+```
 
 Try either prompt.
 
@@ -188,7 +201,7 @@ Generate the CycloneDX inventory from a clean checkout after running the distrib
 python3 scripts/sbom.py v1.2.0 > .build/dist/usbtrail.cdx.json
 ```
 
-[Review the checks and limits](docs/security-review.md) or verify GitHub’s attestation for the downloaded release binary with `gh release verify-asset v1.2.0 "$HOME/.local/bin/usbtrail" -R sbabicz-labs/usbtrail`.
+[Review the checks and limits](docs/security-review.md) or read the [immutable release procedure](RELEASE.md).
 
 [CI](.github/workflows/ci.yml) requests the `nscloud-macos-goldengate-arm64-4x7` [Namespace macOS runner](https://namespace.so/docs/reference/github-actions/runner-configuration). It fetches the exact push SHA and checks the Apple signature and SHA-256 of the Swift compiler before testing and building both architectures. CI also validates the binary’s SBOM with a hash-pinned CycloneDX CLI. A [manual CodeQL workflow](.github/workflows/security.yml) uses a pinned scanner and an Apple-verified compiler on macOS 26. No third-party actions run. Release tags are protected against updates and deletion, and release assets are immutable.
 

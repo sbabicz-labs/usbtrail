@@ -13,4 +13,6 @@ Use `usbtrail --version --json` offline. For a requested update check use `usbtr
 
 For code changes, run `swift test -Xswiftc -warnings-as-errors`. Exercise config commands with a temporary `XDG_CONFIG_HOME`. Keep live filters scoped to the selected connector, including hub descendants. Test missing routes, malformed captures, the demo switch and notification suppression. Keep raw captures, private identifiers and local binaries out of Git.
 
+For release work, follow [RELEASE.md](RELEASE.md). Verify the exact commit, compare the five draft assets and check the published attestations. A changed asset requires a new version. Never repoint a release tag.
+
 Public issues and pull requests are closed.
