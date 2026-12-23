@@ -23,6 +23,8 @@ chmod u+x usbtrail &&
 ./usbtrail demo
 ```
 
+With GitHub CLI installed, you can also verify the release attestation using `gh release verify-asset v1.0.0 ./usbtrail -R sbabicz-labs/usbtrail`.
+
 Now find the port number, start the watch and plug in your accessory. Replace `2` with the connector you want. Press **Ctrl-C** to stop.
 
 ```sh
@@ -50,7 +52,15 @@ A physical connector can have separate USB 2 and USB 3 routes. usbtrail uses the
 
 ## Use with an agent
 
-Open this checkout on the Mac in Codex. The [`$usbtrail` skill](.agents/skills/usbtrail/SKILL.md) lives in the [repository skill directory](https://learn.chatgpt.com/docs/build-skills). Other agents can start with [AGENTS.md](AGENTS.md).
+Open the `usbtrail` folder in Codex on the Mac you want to inspect. The [`$usbtrail` skill](.agents/skills/usbtrail/SKILL.md) is already in the [repository skill directory](https://learn.chatgpt.com/docs/build-skills). No global installation is needed. Other agents can start with [AGENTS.md](AGENTS.md).
+
+For a fresh checkout, these commands pin the CLI and skill to the [v1.0.0 source](https://github.com/sbabicz-labs/usbtrail/commit/94884fe5d93a865a784a754441d62786c36f7a62). The agent can build it with the Xcode command line tools.
+
+```sh
+git clone --no-checkout https://github.com/sbabicz-labs/usbtrail.git &&
+cd usbtrail &&
+git checkout --detach 94884fe5d93a865a784a754441d62786c36f7a62
+```
 
 Try either prompt.
 
