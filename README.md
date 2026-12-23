@@ -20,7 +20,8 @@ Watch a USB-C accessory connect to your Mac. See the port, device ID, speed and 
   test ! -d usbtrail && test ! -L usbtrail || exit 1
   tmp="$(/usr/bin/mktemp .usbtrail.XXXXXXXX)"
   trap '/bin/rm -f "$tmp"' EXIT
-  /usr/bin/curl --disable --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+  /usr/bin/curl --disable --proto '=https' --proto-redir '=https' -fsSL \
+    --connect-timeout 10 --max-time 90 --retry 3 --retry-connrefused \
     'https://github.com/sbabicz-labs/usbtrail/releases/download/v1.1.0/usbtrail' -o "$tmp"
   printf '%s  %s\n' 'd560c7ee6fb31381229ad301d85699df1a8f86af5ec7c09cc4dd82ca5c2246d5' "$tmp" | /usr/bin/shasum -a 256 -c -
   /usr/bin/codesign --verify --strict --all-architectures -R='identifier "io.github.sbabicz-labs.usbtrail"' "$tmp"
@@ -55,7 +56,7 @@ Interactive `list` and `watch` check GitHub for a newer stable release. A succes
 
 Set `USBTRAIL_NO_UPDATE_CHECK=1` to suppress automatic checks. They also stay off in CI, JSON mode, pipes, replay, config and the demo. An explicit update command still contacts GitHub. No device information or capture contents are sent.
 
-The updater checks the repository ID, release URL, immutable tag, source commit and SHA-256 from both the API and `SHA256SUMS`. It validates the staged binary and replaces the running copy atomically. Use your own installation directory. A check failure leaves the existing executable in place. See the [security review](docs/security-review.md) for the trust assumptions and limitations.
+The updater checks the repository ID, release URL, immutable tag, source commit and SHA-256 from both the API and `SHA256SUMS`. It validates the staged binary and replaces the running copy atomically. Use your own installation directory. A check failure leaves the existing executable in place. If GitHub is unreachable, retry later. Never skip a checksum or signature error. See the [security review](docs/security-review.md) for the trust assumptions and limitations.
 
 ## Choose a connector
 
