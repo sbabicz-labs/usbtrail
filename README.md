@@ -2,51 +2,76 @@
 
 Watch a USB-C accessory connect to your Mac. See the port, device ID, speed and functions it exposes. A **REVIEW** line calls attention to things you may want to check, such as a storage device that can also type.
 
-**Live USB transfers depend on macOS exposing an accessible XHC interface.** If you see `XHC unavailable`, the port and device watch still works. You can also replay a USB capture.
-
-## Video walkthrough
-
 [![Terminal walkthrough listing three connectors, watching USB-C 2, reviewing a simulated drive with keyboard input and replaying USB storage transfers](docs/usbtrail.gif)](docs/usbtrail.mp4)
 
-[Download the 29-second MP4](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.0.0/usbtrail.mp4) or follow the commands below. The keyboard warning comes from the synthetic demo. The last one uses the SanDisk SSD trace from [Wireshark’s USB capture samples](https://wiki.wireshark.org/SampleCaptures#usb-packets-with-darwin-macos-etc-headers).
+[Download the 29-second MP4](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.1.0/usbtrail.mp4) or follow the commands below. The keyboard warning comes from the synthetic demo. The last one uses the SanDisk SSD trace from [Wireshark’s USB capture samples](https://wiki.wireshark.org/SampleCaptures#usb-packets-with-darwin-macos-etc-headers).
 
-## Run it on a Mac
+## Install the verified release
 
-The [v1.0.0 release](https://github.com/sbabicz-labs/usbtrail/releases/tag/v1.0.0) contains one executable for Apple silicon and Intel, targeting macOS 13 or later. It is ad hoc signed and has no Apple notarization. To build locally, see [Build from source](#build-from-source).
+[Download the macOS binary](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.1.0/usbtrail) · [SHA256SUMS](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.1.0/SHA256SUMS) · [SBOM](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.1.0/usbtrail.cdx.json) · [Release notes](https://github.com/sbabicz-labs/usbtrail/releases/tag/v1.1.0)
 
-In an empty directory, download the executable, verify its SHA-256 and try a simulated session.
-
-```sh
-curl -fL https://github.com/sbabicz-labs/usbtrail/releases/download/v1.0.0/usbtrail -o usbtrail &&
-printf '%s  usbtrail\n' '4bc729a64320c72240c21945b9dfc812e9d38f92c77e6658c032c6b97a6476f1' | shasum -a 256 -c - &&
-chmod u+x usbtrail &&
-./usbtrail demo
-```
-
-With GitHub CLI installed, you can also verify the release attestation using `gh release verify-asset v1.0.0 ./usbtrail -R sbabicz-labs/usbtrail`.
-
-Now find the port number, start the watch and plug in your accessory. Replace `2` with the connector you want. Press **Ctrl-C** to stop.
+**macOS 13+ · Apple silicon and Intel.** Paste this block into Terminal to install v1.1.0. It downloads from the official GitHub release, checks the pinned SHA-256 and validates both code signatures before replacing `~/.local/bin/usbtrail`. No sudo or compiler is needed. Users of v1.0.0 should run this once to get the updater.
 
 ```sh
-./usbtrail list
-./usbtrail watch --port 2
+(
+  set -eu
+  mkdir -p "$HOME/.local/bin"
+  cd "$HOME/.local/bin"
+  test ! -d usbtrail && test ! -L usbtrail || exit 1
+  tmp="$(/usr/bin/mktemp .usbtrail.XXXXXXXX)"
+  trap '/bin/rm -f "$tmp"' EXIT
+  /usr/bin/curl --disable --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+    'https://github.com/sbabicz-labs/usbtrail/releases/download/v1.1.0/usbtrail' -o "$tmp"
+  printf '%s  %s\n' 'd560c7ee6fb31381229ad301d85699df1a8f86af5ec7c09cc4dd82ca5c2246d5' "$tmp" | /usr/bin/shasum -a 256 -c -
+  /usr/bin/codesign --verify --strict --all-architectures -R='identifier "io.github.sbabicz-labs.usbtrail"' "$tmp"
+  /bin/chmod 755 "$tmp"
+  /bin/mv -f "$tmp" usbtrail
+  ./usbtrail --version
+)
 ```
+
+The binary is ad hoc signed with the hardened runtime enabled. Apple has not notarized it. You can also [build from source](#build-from-source). If your shell cannot find `usbtrail`, run `export PATH="$HOME/.local/bin:$PATH"` or use the full path.
+
+## Find a port and watch
+
+```sh
+usbtrail demo
+usbtrail list --connected
+usbtrail list
+usbtrail watch --port 2
+```
+
+The demo uses synthetic data. Replace `2` with the connector you want, plug in your accessory and press **Ctrl-C** to stop. **Live transfers require an accessible XHC interface.** If you see `XHC unavailable`, connector and device events still work. You can also replay a USB capture.
+
+## Check for updates
+
+```sh
+usbtrail --version
+usbtrail update --check
+usbtrail update
+```
+
+Interactive `list` and `watch` check GitHub for a newer stable release. A successful check caches the version for 24 hours. The notice goes to stderr. Only `usbtrail update` installs anything. `update --check` always checks online and leaves the executable alone.
+
+Set `USBTRAIL_NO_UPDATE_CHECK=1` to suppress automatic checks. They also stay off in CI, JSON mode, pipes, replay, config and the demo. An explicit update command still contacts GitHub. No device information or capture contents are sent.
+
+The updater checks the repository ID, release URL, immutable tag, source commit and SHA-256 from both the API and `SHA256SUMS`. It validates the staged binary and replaces the running copy atomically. Use your own installation directory. A check failure leaves the existing executable in place. See the [security review](docs/security-review.md) for the trust assumptions and limitations.
 
 ## Choose a connector
 
 | Command | What it does |
 | --- | --- |
-| `./usbtrail list` | Lists all known USB-C ports, including idle ones, and current USB devices. |
-| `./usbtrail list --connected` | Hides idle ports. An attached charger may have no USB data device. |
-| `./usbtrail list --port 2` | Inspects one connector and the devices behind its hub. |
-| `./usbtrail config --port 2` | Saves USB-C 2 for future watches. Run `./usbtrail config` to see the setting and file. |
-| `./usbtrail` | Watches the saved connector, or all connectors by default. |
-| `./usbtrail --port 3 --seconds 15` | Watches a different port for 15 seconds without changing the saved choice. |
-| `./usbtrail --port all` | Watches every port for this session. Use `./usbtrail config --port all` to clear the saved selection. |
-| `./usbtrail --port 2 --all` | Shows individual USB transfers on port 2 where capture is available. |
-| `./usbtrail read ssd.pcapng` | Replays a [Darwin USB](https://www.tcpdump.org/linktypes/LINKTYPE_USB_DARWIN.html) pcap or pcapng, link type 266. Use `-` for standard input. |
+| `usbtrail list` | Lists all known USB-C ports, including idle ones, and current USB devices. |
+| `usbtrail list --connected` | Hides idle ports. An attached charger may have no USB data device. |
+| `usbtrail list --port 2` | Inspects one connector and the devices behind its hub. |
+| `usbtrail config --port 2` | Saves USB-C 2 for future watches. Run `usbtrail config` to see the setting and file. |
+| `usbtrail` | Watches the saved connector, or all connectors by default. |
+| `usbtrail --port 3 --seconds 15` | Watches a different port for 15 seconds without changing the saved choice. |
+| `usbtrail --port all` | Watches every port for this session. Use `usbtrail config --port all` to clear the saved selection. |
+| `usbtrail --port 2 --all` | Shows individual USB transfers on port 2 where capture is available. |
+| `usbtrail read ssd.pcapng` | Replays a [Darwin USB](https://www.tcpdump.org/linktypes/LINKTYPE_USB_DARWIN.html) pcap or pcapng, link type 266. Use `-` for standard input. |
 
-The configuration file is `~/.config/usbtrail/config.json`, or `$XDG_CONFIG_HOME/usbtrail/config.json` when that directory is set to an absolute path. Use `{"port":2}` for USB-C 2 and `{}` for every connector. Only the live watch loads this default. A damaged file or unavailable selection stops that watch. `list` remains available for discovery.
+The configuration file is `~/.config/usbtrail/config.json`, or `$XDG_CONFIG_HOME/usbtrail/config.json` when that directory is set to an absolute path. Use `{"port":2}` for USB-C 2 and `{}` for every connector. Only the live watch loads this default. A damaged file, a symbolic link in place of the settings file, a file larger than 4 KiB or an unavailable selection stops that watch. `list` remains available for discovery.
 
 A physical connector can have separate USB 2 and USB 3 routes. usbtrail uses the routes macOS reports to filter devices and their hub descendants. For a selected port, it applies the filter in libpcap before decoding. Unmapped devices and shared controller totals are excluded. Without a route, it shows only available connector events. A saved trace has its own bus numbering, so `read` rejects `--port`.
 
@@ -54,13 +79,7 @@ A physical connector can have separate USB 2 and USB 3 routes. usbtrail uses the
 
 Open the `usbtrail` folder in Codex on the Mac you want to inspect. The [`$usbtrail` skill](.agents/skills/usbtrail/SKILL.md) is already in the [repository skill directory](https://learn.chatgpt.com/docs/build-skills). No global installation is needed. Other agents can start with [AGENTS.md](AGENTS.md).
 
-For a fresh checkout, these commands pin the CLI and skill to the [v1.0.0 source](https://github.com/sbabicz-labs/usbtrail/commit/94884fe5d93a865a784a754441d62786c36f7a62). The agent can build it with the Xcode command line tools.
-
-```sh
-git clone --no-checkout https://github.com/sbabicz-labs/usbtrail.git &&
-cd usbtrail &&
-git checkout --detach 94884fe5d93a865a784a754441d62786c36f7a62
-```
+Install the verified binary above or let the agent build it locally with the Xcode command line tools. An agent should run `usbtrail update --check --json` when you request a version check. It should only install a release when you explicitly request the update.
 
 Try either prompt.
 
@@ -71,13 +90,14 @@ Try either prompt.
 For direct use, add `--json`. The commands below require no interactive input.
 
 ```sh
-./usbtrail list --connected --json
-./usbtrail watch --port 2 --seconds 10 --json
-./usbtrail demo --json
+usbtrail list --connected --json
+usbtrail watch --port 2 --seconds 10 --json
+usbtrail demo --json
 ```
 
 - `list` returns a JSON array. An empty connected list is `[]`. A `PORT` row includes the physical `port` and `link.connected`. Look for `device.functions` on device rows.
 - `config --json` returns an object. A `null` port means all connectors.
+- `--version --json` returns the installed version offline. `update --check --json` returns `installed`, `latest`, `updateAvailable` and `updated` after a fresh GitHub check.
 - Watch, demo and replay emit one JSON object per line. Each event has `kind`, `source`, `detail` and a Unix `timestamp` in seconds. Transfer rows include direction, endpoint, status, bytes and count under `transfer`. Fields without evidence are omitted.
 - Check stderr and the exit code for command errors. Check `INFO` and `ERROR` events for coverage gaps during a watch. Use `--all` to see individual records. The default groups completed data transfers by endpoint every half second.
 - Piped text is color-free. Set `NO_COLOR=1` to turn off color in Terminal.
@@ -103,7 +123,7 @@ Port mapping depends on the Mac. `Bus 1 #4` identifies a bus and temporary devic
 
 The system libpcap supplies host transfer records. `IN` goes toward the Mac and `OUT` toward the device. The byte count is requested on `SUBMIT` and completed on `DONE`. The CLI matches control requests to descriptor replies to recognize [USB interface classes](https://www.usb.org/defined-class-codes). It does not measure electrical signals or decode raw USB Power Delivery traffic. Keep macOS security protections enabled.
 
-**Privacy.** Use only your own devices and traces. With no port selected, live capture covers the accessible USB controllers on the Mac. usbtrail never opens a device for control, sends traffic, saves a capture or uploads data. It omits transfer contents and serial number descriptors from output. Product names are device-provided and can still be identifying. Treat traces and terminal output as private.
+**Privacy.** Use only your own devices and traces. With no port selected, live capture covers the accessible USB controllers on the Mac. usbtrail never sends USB commands to devices, saves a capture or uploads USB data. The [version check](#check-for-updates) contacts GitHub, which sees the normal network request including your IP address. It omits transfer contents and serial number descriptors from output. Product names are device-provided and can still be identifying. Treat traces and terminal output as private.
 
 ## Build from source
 
@@ -118,7 +138,15 @@ swift build -c release
 
 Run [`scripts/build-macos.sh`](scripts/build-macos.sh) from the repository root for the universal distribution build at `.build/dist/usbtrail`. The script compiles both CPU architectures, signs locally and prints the SHA-256.
 
-[CI](.github/workflows/ci.yml) runs on the [smallest native macOS Namespace runner](https://namespace.so/docs/reference/github-actions/runner-configuration), with 6 vCPUs and 14 GB of memory. It fetches the exact push SHA and checks the Apple signature and SHA-256 of the Swift compiler before testing and building both architectures. No third-party actions run. Release tags are protected against updates and deletion, and release assets are immutable.
+Generate the CycloneDX inventory from a clean checkout after running the distribution build.
+
+```sh
+python3 scripts/sbom.py v1.1.0 > .build/dist/usbtrail.cdx.json
+```
+
+[Review the checks and limits](docs/security-review.md) or verify GitHub’s attestation for the downloaded release binary with `gh release verify-asset v1.1.0 "$HOME/.local/bin/usbtrail" -R sbabicz-labs/usbtrail`.
+
+[CI](.github/workflows/ci.yml) runs on the [smallest native macOS Namespace runner](https://namespace.so/docs/reference/github-actions/runner-configuration), with 6 vCPUs and 14 GB of memory. It fetches the exact push SHA and checks the Apple signature and SHA-256 of the Swift compiler before testing and building both architectures. CI also validates the binary’s SBOM with a hash-pinned CycloneDX CLI. A [manual CodeQL workflow](.github/workflows/security.yml) uses a pinned scanner and an Apple-verified compiler on macOS 26. No third-party actions run. Release tags are protected against updates and deletion, and release assets are immutable.
 
 ## Feedback
 
