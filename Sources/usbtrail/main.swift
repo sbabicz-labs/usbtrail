@@ -9,6 +9,8 @@ usbtrail  ·  USB-C activity on your Mac
   usbtrail config [--port N|all]
   usbtrail read FILE
   usbtrail demo
+  usbtrail --version
+  usbtrail update [--check]
 
 Run list to find physical USB-C numbers. --connected hides idle ports.
 Watch follows your saved port. --port overrides it for this run only.
@@ -16,7 +18,9 @@ Use config --port 2 to save a default or config --port all to reset.
 --all shows individual transfers. --seconds stops the watch automatically.
 read accepts Darwin USB pcap or pcapng (- for stdin). demo needs no device.
 
-Add --json for an array from list, an object from config, or one event per line.
+update --check reports the newest release. update verifies and installs it.
+Interactive list and watch check GitHub daily. Set USBTRAIL_NO_UPDATE_CHECK=1 to skip.
+Use --json for machine-readable results. Watches and replays emit one event per line.
 Press Ctrl-C to stop. Without XHC, port events and available counters still work.
 """
 
@@ -177,16 +181,50 @@ func monitor(_ options: Options, port: Int?) throws {
     }
 }
 
+@MainActor
+func update(checkOnly: Bool) async throws {
+    let release = try await Updates.latest()
+    let newer = try Release.newer(release.tagName)
+    let install = newer && !checkOnly
+    if install { try await Updates.install(release) }
+    if jsonOutput {
+        struct Result: Encodable {
+            let installed: String
+            let latest: String
+            let updateAvailable: Bool
+            let updated: Bool
+        }
+        writeJSON(Result(installed: install ? release.tagName : Release.installed, latest: release.tagName,
+                         updateAvailable: newer && !install, updated: install))
+    } else if install {
+        print("Updated usbtrail \(Release.installed) → \(release.tagName) · SHA-256 verified")
+    } else if newer {
+        print("usbtrail \(release.tagName) available (installed \(Release.installed)). Run usbtrail update")
+    } else {
+        print("usbtrail \(Release.installed) · no newer release (latest \(release.tagName))")
+    }
+}
+
 setlinebuf(stdout)
 do {
     let options = try Options(Array(CommandLine.arguments.dropFirst()))
     jsonOutput = options.json
     let settings = Settings()
+    let notify = terminal && isatty(STDERR_FILENO) == 1 && !jsonOutput
+        && getenv("USBTRAIL_NO_UPDATE_CHECK") == nil && getenv("CI") == nil
+    let cache = URL.cachesDirectory.appendingPathComponent("io.github.sbabicz-labs.usbtrail/latest")
     switch options.command {
     case .watch:
-        try monitor(options, port: options.portSpecified ? options.port : settings.read())
+        let port = try options.portSpecified ? options.port : settings.read()
+        if notify { Task.detached { await Updates.notice(cache: cache) } }
+        try monitor(options, port: port)
     case .list:
         try monitor(options, port: options.port)
+        if notify { await Updates.notice(cache: cache) }
+    case .version:
+        if jsonOutput { writeJSON(["version": Release.installed]) } else { print("usbtrail " + Release.installed) }
+    case .update(let checkOnly):
+        try await update(checkOnly: checkOnly)
     case .config:
         if options.portSpecified { try settings.save(options.port) }
         let saved = try settings.read()

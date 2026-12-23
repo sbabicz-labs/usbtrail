@@ -2,7 +2,22 @@ import Foundation
 
 struct Options {
     enum Command: Equatable {
-        case watch, list, config, read(String), demo, help
+        case watch, list, config, read(String), demo, help, version, update(checkOnly: Bool)
+
+        init(_ words: [String]) throws {
+            switch words {
+            case [], ["watch"]: self = .watch
+            case ["list"]: self = .list
+            case ["config"]: self = .config
+            case ["demo"]: self = .demo
+            case ["--version"]: self = .version
+            case ["update", "--check"]: self = .update(checkOnly: true)
+            case ["update"]: self = .update(checkOnly: false)
+            case ["--help"], ["-h"]: self = .help
+            case _ where words.count == 2 && words[0] == "read": self = .read(words[1])
+            default: throw Failure("Unknown command or option. Try usbtrail --help")
+            }
+        }
     }
 
     let command: Command
@@ -28,25 +43,17 @@ struct Options {
                     port = number
                 }
             case "--seconds":
-                guard seconds == nil, let value = remaining.popFirst(), let n = Int(value), n > 0 else {
+                guard seconds == nil, let value = remaining.popFirst(), let duration = Int(value), duration > 0 else {
                     throw Failure("--seconds needs a positive whole number")
                 }
-                seconds = n
+                seconds = duration
             case "--connected": connected = true
             case "--all": individual = true
             case "--json": json = true
             default: words.append(arg)
             }
         }
-        switch words {
-        case [], ["watch"]: command = .watch
-        case ["list"]: command = .list
-        case ["config"]: command = .config
-        case ["demo"]: command = .demo
-        case ["--help"], ["-h"]: command = .help
-        case _ where words.count == 2 && words[0] == "read": command = .read(words[1])
-        default: throw Failure("Unknown command or option. Try usbtrail --help")
-        }
+        command = try Command(words)
         guard !connected || command == .list else { throw Failure("Use --connected with list") }
         guard command == .watch || (!individual && seconds == nil) else {
             throw Failure("--all and --seconds are for the live watch")
