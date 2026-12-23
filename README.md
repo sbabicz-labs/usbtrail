@@ -6,9 +6,9 @@ Watch a USB-C accessory connect to your Mac. See the port, device ID, speed and 
 
 ## Video walkthrough
 
-[![Terminal walkthrough showing three USB-C ports, a simulated drive with keyboard input, and a replay of USB storage transfers](docs/usbtrail.gif)](docs/usbtrail.mp4)
+[![Terminal walkthrough listing three connectors, watching USB-C 2, reviewing a simulated drive with keyboard input and replaying USB storage transfers](docs/usbtrail.gif)](docs/usbtrail.mp4)
 
-[Download the 24-second MP4](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.0.0/usbtrail.mp4) or follow the commands below. The middle example is synthetic. The last one uses the SanDisk SSD trace from [Wireshark’s USB capture samples](https://wiki.wireshark.org/SampleCaptures#usb-packets-with-darwin-macos-etc-headers).
+[Download the 29-second MP4](https://github.com/sbabicz-labs/usbtrail/releases/download/v1.0.0/usbtrail.mp4) or follow the commands below. The keyboard warning comes from the synthetic demo. The last one uses the SanDisk SSD trace from [Wireshark’s USB capture samples](https://wiki.wireshark.org/SampleCaptures#usb-packets-with-darwin-macos-etc-headers).
 
 ## Run it on a Mac
 
