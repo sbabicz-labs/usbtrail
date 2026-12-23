@@ -17,16 +17,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Verify the Apple toolchain and check out the selected commit
+        env:
+          SWIFTC_SHA256: f9402d39a420f9b064140293a428feb5642e168a2911ce5116f5e74e684fcb85
         run: |
-          for app in /Applications/Xcode_26*.app; do
-            if test -x "$app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"; then
-              compiler="$app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
-              codesign --verify --strict '-R=anchor apple' "$compiler"
-              shasum -a 256 "$compiler"
-            fi
-          done
           export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          compiler="$(xcrun --find swiftc)"
+          codesign --verify --strict '-R=anchor apple' "$compiler"
+          printf '%s  %s\n' "$SWIFTC_SHA256" "$compiler" | shasum -a 256 -c -
           xcrun swift --version
           git init -q .
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"

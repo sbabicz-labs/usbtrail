@@ -55,3 +55,24 @@ jobs:
           test "$("$bin" config --json)" = '{"port":2}'
           "$bin" demo --json > "$RUNNER_TEMP/events.jsonl"
           grep -q '"kind":"REVIEW"' "$RUNNER_TEMP/events.jsonl"
+
+      - name: Generate and validate the release SBOM
+        env:
+          CYCLONEDX_SHA256: 750c148780154833f6401f9067d08c5a4c31567b6ee3c26c062c3a95c62d741c
+        run: |
+          bin=.build/dist/usbtrail
+          version="$("$bin" --version --json | jq -er .version)"
+          sbom=.build/dist/usbtrail.cdx.json
+          /usr/bin/python3 scripts/sbom.py "$version" > "$sbom"
+          jq -e --arg digest "$(shasum -a 256 "$bin" | cut -d' ' -f1)" --arg commit "$GITHUB_SHA" '
+            .metadata.component.hashes[0].content == $digest and
+            any(.metadata.component.properties[]; .name == "usbtrail:commit" and .value == $commit) and
+            (.dependencies[0].dependsOn == [.components[]."bom-ref"])' "$sbom"
+          validator="$RUNNER_TEMP/cyclonedx"
+          curl --disable --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
+            https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-osx-arm64 \
+            -o "$validator"
+          printf '%s  %s\n' "$CYCLONEDX_SHA256" "$validator" | shasum -a 256 -c -
+          chmod u+x "$validator"
+          "$validator" validate --input-file "$sbom" --input-format json --input-version v1_6 --fail-on-errors
+          shasum -a 256 "$sbom"

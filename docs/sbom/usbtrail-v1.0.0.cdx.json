@@ -1,0 +1,382 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "macos:/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+      "name": "CoreFoundation",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "5027.0.69"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "150.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "framework"
+    },
+    {
+      "bom-ref": "macos:/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+      "name": "Foundation",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "5027.0.69"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "300.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "framework"
+    },
+    {
+      "bom-ref": "macos:/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+      "name": "IOKit",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "275.0.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "framework"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/libSystem.B.dylib",
+      "name": "libSystem.B.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/libSystem.B.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "1359.0.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/libobjc.A.dylib",
+      "name": "libobjc.A.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/libobjc.A.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "228.0.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/libpcap.A.dylib",
+      "name": "libpcap.A.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/libpcap.A.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "1.0.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftCore.dylib",
+      "name": "libswiftCore.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftCore.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "0.0.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "0.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftCoreFoundation.dylib",
+      "name": "libswiftCoreFoundation.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftCoreFoundation.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "120.100.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "optional",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftDarwin.dylib",
+      "name": "libswiftDarwin.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftDarwin.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "428.0.10"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "required",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftDispatch.dylib",
+      "name": "libswiftDispatch.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftDispatch.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "1605.0.2"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "optional",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftIOKit.dylib",
+      "name": "libswiftIOKit.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftIOKit.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "1.0.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "optional",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftObjectiveC.dylib",
+      "name": "libswiftObjectiveC.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftObjectiveC.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "973.1.0"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "optional",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    },
+    {
+      "bom-ref": "macos:/usr/lib/swift/libswiftXPC.dylib",
+      "name": "libswiftXPC.dylib",
+      "properties": [
+        {
+          "name": "usbtrail:install_name",
+          "value": "/usr/lib/swift/libswiftXPC.dylib"
+        },
+        {
+          "name": "usbtrail:linker_current",
+          "value": "167.0.2"
+        },
+        {
+          "name": "usbtrail:linker_compatibility",
+          "value": "1.0.0"
+        }
+      ],
+      "scope": "optional",
+      "supplier": {
+        "name": "Apple Inc."
+      },
+      "type": "library"
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete",
+      "assemblies": [
+        "urn:sha256:4bc729a64320c72240c21945b9dfc812e9d38f92c77e6658c032c6b97a6476f1"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [
+        "macos:/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+        "macos:/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+        "macos:/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+        "macos:/usr/lib/libSystem.B.dylib",
+        "macos:/usr/lib/libobjc.A.dylib",
+        "macos:/usr/lib/libpcap.A.dylib",
+        "macos:/usr/lib/swift/libswiftCore.dylib",
+        "macos:/usr/lib/swift/libswiftCoreFoundation.dylib",
+        "macos:/usr/lib/swift/libswiftDarwin.dylib",
+        "macos:/usr/lib/swift/libswiftDispatch.dylib",
+        "macos:/usr/lib/swift/libswiftIOKit.dylib",
+        "macos:/usr/lib/swift/libswiftObjectiveC.dylib",
+        "macos:/usr/lib/swift/libswiftXPC.dylib"
+      ],
+      "ref": "urn:sha256:4bc729a64320c72240c21945b9dfc812e9d38f92c77e6658c032c6b97a6476f1"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "bom-ref": "urn:sha256:4bc729a64320c72240c21945b9dfc812e9d38f92c77e6658c032c6b97a6476f1",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/sbabicz-labs/usbtrail/commit/94884fe5d93a865a784a754441d62786c36f7a62"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/sbabicz-labs/usbtrail/releases/download/v1.0.0/usbtrail"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4bc729a64320c72240c21945b9dfc812e9d38f92c77e6658c032c6b97a6476f1"
+        }
+      ],
+      "name": "usbtrail",
+      "properties": [
+        {
+          "name": "usbtrail:commit",
+          "value": "94884fe5d93a865a784a754441d62786c36f7a62"
+        },
+        {
+          "name": "usbtrail:architectures",
+          "value": "arm64,x86_64"
+        },
+        {
+          "name": "usbtrail:swiftpm_dependencies",
+          "value": "0"
+        }
+      ],
+      "supplier": {
+        "name": "sbabicz-labs"
+      },
+      "type": "application",
+      "version": "1.0.0"
+    },
+    "properties": [
+      {
+        "name": "usbtrail:scope",
+        "value": "Executable and direct macOS load commands. OS transitive graph omitted."
+      }
+    ]
+  },
+  "specVersion": "1.6",
+  "version": 1
+}
