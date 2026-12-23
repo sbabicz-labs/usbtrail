@@ -9,7 +9,13 @@ struct Transfers {
     }
 
     private var descriptors: [Request: UInt8] = [:]
-    private var activity: [String: (source: String, pipe: String, port: Int?, transfer: Event.Transfer)] = [:]
+    private struct Activity {
+        let source: String
+        let pipe: String
+        let port: Int?
+        let transfer: Event.Transfer
+    }
+    private var activity: [String: Activity] = [:]
     var summarize = false
 
     mutating func flush() -> [Event] {
@@ -49,7 +55,7 @@ struct Transfers {
                     metadata.count += prior.transfer.count
                     metadata.bytes += prior.transfer.bytes
                 }
-                activity[key] = (source, pipe, port, metadata)
+                activity[key] = Activity(source: source, pipe: pipe, port: port, transfer: metadata)
             }
             return []
         }
@@ -58,38 +64,50 @@ struct Transfers {
         if failed { detail += String(format: " · status 0x%08x", status) }
 
         if bytes[31] == 0 && endpoint == 0 {
-            let id = UInt64(bytes.little32(16)) | UInt64(bytes.little32(20)) << 32
-            let key = Request(id: id, location: location, address: bytes[29])
-            let requested = descriptors.removeValue(forKey: key)
-            if submit {
-                guard bytes.count - header >= 8 else { throw Failure("Truncated USB setup packet") }
-                let setup = Array(bytes[header..<(header + 8)])
-                detail += " · " + describeSetup(setup)
-                if setup[0] == 0x80, setup[1] == 6, [1, 2].contains(setup[3]) {
-                    // Bound state even when a capture omits every completion.
-                    if descriptors.count >= 256 { descriptors.removeAll(keepingCapacity: true) }
-                    descriptors[key] = setup[3]
-                }
-            } else if !failed, let requested, bytes.count - header >= 2, amount >= 2,
-                      bytes[header + 1] == requested {
-                let body = Array(bytes.dropFirst(header).prefix(Int(amount)))
-                if requested == 1, body.count >= 18, body[0] == 18 {
-                    detail += String(format: " · Device %04x:%04x", body.little16(8), body.little16(10))
-                } else if requested == 2, body.count >= 9, body[0] == 9 {
-                    let roles = configuration(body)
-                    if !roles.isEmpty {
-                        detail += " · " + Function.allCases.filter(roles.contains).map(\.rawValue).joined(separator: " + ")
-                        flags = reviews(roles, at: source, port: port)
-                    }
-                }
-            }
+            let roles = try control(bytes, header: header, detail: &detail)
+            flags = reviews(roles, at: source, port: port)
         }
         let kind: Event.Kind = failed ? .error : (submit ? .request : .complete)
         var event = Event(kind, source, detail, port: port)
         event.transfer = metadata
         return [event] + flags
     }
+
+    private mutating func control(_ bytes: [UInt8], header: Int, detail: inout String) throws -> Set<Function> {
+        let amount = bytes.little32(4)
+        let id = UInt64(bytes.little32(16)) | UInt64(bytes.little32(20)) << 32
+        let key = Request(id: id, location: bytes.little32(24), address: bytes[29])
+        let requested = descriptors.removeValue(forKey: key)
+        if bytes[3] == 0 {
+            guard bytes.count - header >= 8 else { throw Failure("Truncated USB setup packet") }
+            let setup = Array(bytes[header..<(header + 8)])
+            detail += " · " + describeSetup(setup)
+            if setup[0] == 0x80, setup[1] == 6, [1, 2].contains(setup[3]) {
+                // Bound state even when a capture omits every completion.
+                if descriptors.count >= 256 { descriptors.removeAll(keepingCapacity: true) }
+                descriptors[key] = setup[3]
+            }
+        } else if bytes.little32(8) == 0, let requested, bytes.count - header >= 2,
+                  amount >= 2, bytes[header + 1] == requested {
+            let body = Array(bytes.dropFirst(header).prefix(Int(amount)))
+            if requested == 1, body.count >= 18, body[0] == 18 {
+                detail += String(format: " · Device %04x:%04x", body.little16(8), body.little16(10))
+            } else if requested == 2, body.count >= 9, body[0] == 9 {
+                let roles = configuration(body)
+                if !roles.isEmpty {
+                    let names = Function.allCases.filter(roles.contains).map(\.rawValue)
+                    detail += " · " + names.joined(separator: " + ")
+                    return roles
+                }
+            }
+        }
+        return []
+    }
 }
+
+private let standardRequests: [UInt8: String] = [
+    0: "GET_STATUS", 1: "CLEAR_FEATURE", 3: "SET_FEATURE", 8: "GET_CONFIGURATION", 10: "GET_INTERFACE"
+]
 
 private func describeSetup(_ setup: [UInt8]) -> String {
     let type = (setup[0] >> 5) & 3
@@ -97,19 +115,15 @@ private func describeSetup(_ setup: [UInt8]) -> String {
         let label = ["Standard", "Class", "Vendor", "Reserved"][Int(type)]
         return String(format: "%@ request 0x%02x", label, setup[1])
     }
+    if let name = standardRequests[setup[1]] { return name }
     let value = setup.little16(2)
     switch setup[1] {
-    case 0: return "GET_STATUS"
-    case 1: return "CLEAR_FEATURE"
-    case 3: return "SET_FEATURE"
     case 5: return "SET_ADDRESS \(value)"
     case 6:
         let names: [UInt8: String] = [1: "Device", 2: "Configuration", 3: "String", 4: "Interface",
                                      5: "Endpoint", 6: "Qualifier", 15: "BOS", 0x22: "Report"]
         return "GET_DESCRIPTOR " + (names[setup[3]] ?? String(format: "0x%02x", setup[3]))
-    case 8: return "GET_CONFIGURATION"
     case 9: return "SET_CONFIGURATION \(value)"
-    case 10: return "GET_INTERFACE"
     case 11: return "SET_INTERFACE \(setup.little16(4)) alt \(value)"
     default: return String(format: "Standard request 0x%02x", setup[1])
     }

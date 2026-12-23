@@ -96,7 +96,8 @@ extension Snapshot {
     private mutating func addDisks(under entry: io_object_t, device: UInt64) {
         var iterator: io_iterator_t = 0
         let recursive = IOOptionBits(kIORegistryIterateRecursively)
-        guard IORegistryEntryCreateIterator(entry, kIOServicePlane, recursive, &iterator) == KERN_SUCCESS else { return }
+        let result = IORegistryEntryCreateIterator(entry, kIOServicePlane, recursive, &iterator)
+        guard result == KERN_SUCCESS else { return }
         defer { IOObjectRelease(iterator) }
         while case let child = IOIteratorNext(iterator), child != 0 {
             defer { IOObjectRelease(child) }
@@ -104,8 +105,9 @@ extension Snapshot {
             guard IOObjectConformsTo(child, "IOBlockStorageDriver") != 0,
                   IORegistryEntryGetRegistryEntryID(child, &id) == KERN_SUCCESS,
                   let stats = properties(child)?["Statistics"] as? Properties,
-                  let read = stats["Bytes (Read)"] as? UInt64, let written = stats["Bytes (Write)"] as? UInt64 else { continue }
-            disks[id] = (device, read, written)
+                  let read = stats["Bytes (Read)"] as? UInt64,
+                  let written = stats["Bytes (Write)"] as? UInt64 else { continue }
+            disks[id] = Disk(device: device, read: read, written: written)
         }
     }
 

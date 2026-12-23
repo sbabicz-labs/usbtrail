@@ -18,7 +18,7 @@ final class RegistryTests: XCTestCase {
                                 "TransportTypeDescription": "USB3", "AuthenticationStatusDescription": "Failed"])
         let update = connected.changes(from: original)
         XCTAssertEqual(update.map(\.kind), [.link, .review])
-        XCTAssertTrue(update.last!.detail.contains("authentication failed"))
+        XCTAssertTrue(update.last?.detail.contains("authentication failed") == true)
     }
 
     func testShortConnectionAndExplicitDenial() {
@@ -37,7 +37,7 @@ final class RegistryTests: XCTestCase {
         let values: Properties = [
             "locationID": NSNumber(value: 0x02132000), "idVendor": NSNumber(value: 0x1209),
             "idProduct": NSNumber(value: 1), "kUSBAddress": 7, "USBSpeed": 4,
-            "kUSBProductString": "Disk\u{1B}[0m\n\u{202e}", "USB Serial Number": "do-not-print",
+            "kUSBProductString": "Disk\u{1B}[0m\n\u{202e}", "USB Serial Number": "do-not-print"
         ]
         let device = try XCTUnwrap(Device(values, interfaces: [.storage, .keyboard]))
         var before = Snapshot()
@@ -72,12 +72,12 @@ final class RegistryTests: XCTestCase {
         var state = Snapshot()
         state.devices[12] = Device(location: 0x02100000, address: 3, product: "Disk", vendorID: 1,
                                    productID: 2, speed: nil, functions: [.storage])
-        state.disks[8] = (12, 300, 600)
+        state.disks[8] = Snapshot.Disk(device: 12, read: 300, written: 600)
         var later = state
-        later.disks[8] = (12, 920, 1600)
+        later.disks[8] = Snapshot.Disk(device: 12, read: 920, written: 1600)
         XCTAssertEqual(later.changes(from: state), [Event(.activity, "Bus 2 #3", "Disk · 620 B read · 1000 B written")])
         XCTAssertTrue(state.changes(from: later).isEmpty)
-        later.disks[8] = (15, 9000, 10000)
+        later.disks[8] = Snapshot.Disk(device: 15, read: 9000, written: 10000)
         XCTAssertTrue(later.changes(from: state).isEmpty)
     }
 

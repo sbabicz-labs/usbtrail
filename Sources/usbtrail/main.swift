@@ -30,7 +30,9 @@ func writeJSON(_ value: some Encodable) {
     do {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        print(String(decoding: try encoder.encode(value), as: UTF8.self))
+        let encoded = try encoder.encode(value)
+        guard let line = String(data: encoded, encoding: .utf8) else { throw Failure("Invalid UTF-8") }
+        print(line)
     } catch {
         fputs("usbtrail: JSON encoding failed\n", stderr)
         exit(1)
@@ -97,52 +99,70 @@ func replay(_ file: String) throws {
     if !jsonOutput { print("\(records) USB records") }
 }
 
-func monitor(_ options: Options, port: Int?) throws {
+func present(_ state: Snapshot, options: Options, port: Int?) {
     let once = options.command == .list
-    var state = try Snapshot.current().selecting(port: port, connected: options.connected)
     let initial = state.changes(from: nil)
     if once && jsonOutput {
         writeJSON(initial)
         return
     }
     let scope = port.map { " · USB-C \($0)" } ?? ""
-    title((once ? "SNAPSHOT" : "LIVE") + scope, once ? "Local USB registry" : "Connect a USB-C accessory · Ctrl-C to stop")
+    let hint = once ? "Local USB registry" : "Connect a USB-C accessory · Ctrl-C to stop"
+    title((once ? "SNAPSHOT" : "LIVE") + scope, hint)
     initial.forEach(show)
     if options.connected && initial.isEmpty {
         show(Event(.info, "Ports", "No connected USB-C ports detected", port: port))
     } else {
         if state.ports.isEmpty && !options.connected {
-            show(Event(.info, "Ports", "No USB-C port state exposed · using USB bus IDs"))
+            show(Event(.info, "Ports", "No USB-C port state exposed · using USB bus IDs", port: port))
         }
         if state.devices.isEmpty {
             show(Event(.info, "Devices", "No external USB devices detected", port: port))
         }
     }
-    guard !once else { return }
+}
 
-    var captures = [String: Capture]()
-    func connectInterfaces() {
-        if let port, state.rootPorts.isEmpty {
-            show(Event(.info, "Packets", "No USB route for this port · showing connector events only", port: port))
-            return
-        }
-        do {
-            for name in try Capture.interfaces() where captures[name] == nil {
-                do {
-                    let capture = try Capture(interface: name, summarize: !options.individual)
-                    if port != nil { try capture.restrictToPorts(Set(state.rootPorts.keys)) }
-                    captures[name] = capture
-                    let mode = options.individual ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
-                    show(Event(.info, name, mode, port: port))
-                } catch {
-                    show(Event(.error, name, "\(error)", port: port))
-                }
+func connectInterfaces(_ captures: inout [String: Capture], state: Snapshot, port: Int?, individual: Bool) {
+    if let port, state.rootPorts.isEmpty {
+        show(Event(.info, "Packets", "No USB route for this port · showing connector events only", port: port))
+        return
+    }
+    do {
+        for name in try Capture.interfaces() where captures[name] == nil {
+            do {
+                let capture = try Capture(interface: name, summarize: !individual)
+                if port != nil { try capture.restrictToPorts(Set(state.rootPorts.keys)) }
+                captures[name] = capture
+                let mode = individual ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
+                show(Event(.info, name, mode, port: port))
+            } catch {
+                show(Event(.error, name, "\(error)", port: port))
             }
+        }
+    } catch {
+        show(Event(.error, "Capture", "\(error)", port: port))
+    }
+}
+
+func drain(_ captures: inout [String: Capture], on state: Snapshot, port: Int?) -> Bool {
+    var busy = false
+    for (name, capture) in captures {
+        do {
+            if try capture.drain(on: state, emit: display) == 256 { busy = true }
         } catch {
-            show(Event(.error, "Capture", "\(error)", port: port))
+            captures[name] = nil
+            show(Event(.error, name, "Capture stopped · \(error)", port: port))
         }
     }
-    connectInterfaces()
+    return busy
+}
+
+func monitor(_ options: Options, port: Int?) throws {
+    var state = try Snapshot.current().selecting(port: port, connected: options.connected)
+    present(state, options: options, port: port)
+    guard options.command == .watch else { return }
+    var captures = [String: Capture]()
+    connectInterfaces(&captures, state: state, port: port, individual: options.individual)
     if captures.isEmpty && (port == nil || !state.rootPorts.isEmpty) {
         show(Event(.info, "Packets", "XHC unavailable · try usbtrail read FILE", port: port))
     }
@@ -161,21 +181,14 @@ func monitor(_ options: Options, port: Int?) throws {
                 if remap { captures.removeAll() }
                 state = current
                 if now < end && (remap || events.contains(where: { $0.kind == .plug || $0.kind == .attach })) {
-                    connectInterfaces()
+                    connectInterfaces(&captures, state: state, port: port, individual: options.individual)
                 }
                 next = now + 0.5
             }
             guard now < end else { return }
-            var busy = false
-            for (name, capture) in captures {
-                do {
-                    if try capture.drain(on: state, emit: display) == 256 { busy = true }
-                } catch {
-                    captures[name] = nil
-                    show(Event(.error, name, "Capture stopped · \(error)", port: port))
-                }
+            if !drain(&captures, on: state, port: port) {
+                Thread.sleep(forTimeInterval: min(end - now, captures.isEmpty ? 0.5 : 0.03))
             }
-            if !busy { Thread.sleep(forTimeInterval: min(end - now, captures.isEmpty ? 0.5 : 0.03)) }
         }
         if now >= end { break }
     }

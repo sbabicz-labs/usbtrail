@@ -19,7 +19,7 @@ final class TransferTests: XCTestCase {
         let descriptor: [UInt8] = [
             9, 2, 27, 0, 2, 1, 0, 128, 50,
             9, 4, 0, 0, 2, 8, 6, 80, 0,
-            9, 4, 1, 0, 1, 3, 1, 1, 0,
+            9, 4, 1, 0, 1, 3, 1, 1, 0
         ]
         let request = frame([128, 6, 0, 2, 0, 0, 27, 0])
         let setup = try decoder.decode(request, on: state)
@@ -38,6 +38,20 @@ final class TransferTests: XCTestCase {
             XCTAssertEqual(records.count, 1)
             XCTAssertFalse(records[0].detail.contains("secret-text"))
         }
+    }
+
+    func testNetworkReviewRequiresAMatchingDescriptor() throws {
+        let configuration: [UInt8] = [9, 2, 18, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 1, 2, 6, 0, 0]
+        let reply = frame(configuration, reply: true)
+        XCTAssertEqual(try decoder.decode(reply, on: state).map(\.kind), [.complete])
+        _ = try decoder.decode(frame([128, 6, 0, 2, 0, 0, 18, 0]), on: state)
+        let records = try decoder.decode(reply, on: state)
+        XCTAssertEqual(records.map(\.kind), [.complete, .review])
+        XCTAssertTrue(records.last?.detail.contains("Network interface") == true)
+        let setAddress = try decoder.decode(frame([0, 5, 11, 0, 0, 0, 0, 0]), on: state)
+        XCTAssertTrue(setAddress[0].detail.hasSuffix("SET_ADDRESS 11"))
+        let getStatus = try decoder.decode(frame([128, 0, 0, 0, 0, 0, 2, 0]), on: state)
+        XCTAssertTrue(getStatus[0].detail.hasSuffix("GET_STATUS"))
     }
 
     func testTruncationAndBadHeaders() throws {
@@ -81,7 +95,7 @@ final class TransferTests: XCTestCase {
         let failed = frame([9, 2, 18, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0], reply: true, status: 5)
         let result = try decoder.decode(failed, on: state)
         XCTAssertEqual(result.map(\.kind), [.error])
-        XCTAssertTrue(result.first!.detail.contains("0x00000005"))
+        XCTAssertTrue(result.first?.detail.contains("0x00000005") == true)
     }
 
     func testClassicPcapAndWrongLinkType() throws {
@@ -90,7 +104,7 @@ final class TransferTests: XCTestCase {
         var pcap: [UInt8] = [
             0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             255, 255, 0, 0, 10, 1, 0, 0,
-            1, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 32, 0, 0, 0,
+            1, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 32, 0, 0, 0
         ]
         pcap += frame([], reply: true, endpointType: 2, header: 32)
         try Data(pcap).write(to: file)

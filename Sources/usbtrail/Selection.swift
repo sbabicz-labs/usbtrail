@@ -12,9 +12,7 @@ extension Snapshot {
             selected.devices = devices.filter { rootPorts[$0.value.location & 0xfff00000] == port }
             selected.disks = disks.filter { selected.devices[$0.value.device] != nil }
             // A shared controller's operation count cannot be attributed to one connector.
-            selected.operations = operations.filter { bus, _ in
-                Set(rootPorts.filter { $0.key >> 24 == bus }.values) == [port]
-            }
+            selected.operations = operations.filter { bus, _ in solePort(on: bus) == port }
         }
         if connected {
             selected.ports = selected.ports.filter { $0.value.connected }

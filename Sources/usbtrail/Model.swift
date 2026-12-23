@@ -60,23 +60,17 @@ enum Function: String, CaseIterable, Encodable {
     case audio = "Audio", video = "Video", camera = "Imaging", printer = "Printer"
     case hub = "Hub", card = "Smart card", vendor = "Vendor-specific", other = "Other"
 
+    private static let classes: [Int: Function] = [
+        1: .audio, 2: .comm, 3: .hid, 6: .camera, 7: .printer, 8: .storage, 9: .hub,
+        10: .data, 11: .card, 14: .video, 255: .vendor
+    ]
+
     init(_ code: Int, _ subclass: Int, _ proto: Int) {
         switch (code, subclass, proto) {
-        case (1, _, _): self = .audio
         case (2, 6, _), (2, 12, _), (2, 13, _), (0xe0, 1, 3): self = .network
-        case (2, _, _): self = .comm
         case (3, 1, 1): self = .keyboard
         case (3, 1, 2): self = .mouse
-        case (3, _, _): self = .hid
-        case (6, _, _): self = .camera
-        case (7, _, _): self = .printer
-        case (8, _, _): self = .storage
-        case (9, _, _): self = .hub
-        case (10, _, _): self = .data
-        case (11, _, _): self = .card
-        case (14, _, _): self = .video
-        case (255, _, _): self = .vendor
-        default: self = .other
+        default: self = Self.classes[code] ?? .other
         }
     }
 }
@@ -120,7 +114,8 @@ struct Port: Equatable, Encodable {
             events.append(Event(.review, source, "macOS reported accessory access \(authorization)", port: number))
         }
         for transport in failedAuthentication {
-            events.append(Event(.review, source, "\(transport) authentication failed · verify the accessory", port: number))
+            let detail = "\(transport) authentication failed · verify the accessory"
+            events.append(Event(.review, source, detail, port: number))
         }
         return events
     }
@@ -150,7 +145,12 @@ struct Snapshot {
     var devices: [UInt64: Device] = [:]
     var rootPorts: [UInt32: Int] = [:]
     var operations: [UInt32: UInt64] = [:]
-    var disks: [UInt64: (device: UInt64, read: UInt64, written: UInt64)] = [:]
+    struct Disk {
+        let device: UInt64
+        let read: UInt64
+        let written: UInt64
+    }
+    var disks: [UInt64: Disk] = [:]
 
     func source(_ location: UInt32, _ address: Int?) -> String {
         // The high byte is the bus, then one nibble per hub tier.
@@ -174,7 +174,8 @@ struct Snapshot {
             if let previous = old.ports[number] {
                 if previous.connected == port.connected, let count = port.connectionCount,
                    let last = previous.connectionCount, count > last {
-                    events.append(Event(.info, "USB-C \(number)", "Connection count rose by \(count - last) between samples", port: number))
+                    let detail = "Connection count rose by \(count - last) between samples"
+                    events.append(Event(.info, "USB-C \(number)", detail, port: number))
                 }
                 kind = previous.connected == port.connected ? .link : (port.connected ? .plug : .unplug)
             } else {
@@ -192,6 +193,20 @@ struct Snapshot {
                 events += reviews(device.functions, at: source, port: port)
             }
         }
+        return events + activity(from: old)
+    }
+
+    func solePort(on bus: UInt32) -> Int? {
+        let mapped = Set(rootPorts.filter { $0.key >> 24 == bus }.values)
+        guard mapped.count == 1, let port = mapped.first else { return nil }
+        for device in devices.values where device.location >> 24 == bus {
+            if rootPorts[device.location & 0xfff00000] != port { return nil }
+        }
+        return port
+    }
+
+    private func activity(from old: Snapshot) -> [Event] {
+        var events = [Event]()
         for id in disks.keys.sorted() {
             guard let now = disks[id], let last = old.disks[id], now.device == last.device,
                   let device = devices[now.device], now.read >= last.read, now.written >= last.written,
@@ -202,9 +217,9 @@ struct Snapshot {
         }
         for bus in operations.keys.sorted() {
             guard let value = operations[bus], let last = old.operations[bus], value > last else { continue }
-            let mapped = Set(rootPorts.filter { $0.key >> 24 == bus }.values)
-            let source = mapped.count == 1 ? "USB-C \(mapped.first!)" : "Bus \(bus)"
-            events.append(Event(.activity, source, "+\(value - last) controller operations", port: mapped.count == 1 ? mapped.first : nil))
+            let port = solePort(on: bus)
+            let source = port.map { "USB-C \($0)" } ?? "Bus \(bus)"
+            events.append(Event(.activity, source, "+\(value - last) controller operations", port: port))
         }
         return events
     }

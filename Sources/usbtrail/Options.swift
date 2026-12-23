@@ -38,10 +38,7 @@ struct Options {
                     throw Failure("Use --port once with a USB-C number or all")
                 }
                 portSpecified = true
-                if value != "all" {
-                    guard let number = Int(value), number > 0 else { throw Failure("Use --port NUMBER or --port all") }
-                    port = number
-                }
+                port = try Self.parsePort(value)
             case "--seconds":
                 guard seconds == nil, let value = remaining.popFirst(), let duration = Int(value), duration > 0 else {
                     throw Failure("--seconds needs a positive whole number")
@@ -54,6 +51,16 @@ struct Options {
             }
         }
         command = try Command(words)
+        try validate()
+    }
+
+    private static func parsePort(_ value: String) throws -> Int? {
+        if value == "all" { return nil }
+        guard let number = Int(value), number > 0 else { throw Failure("Use --port NUMBER or --port all") }
+        return number
+    }
+
+    private func validate() throws {
         guard !connected || command == .list else { throw Failure("Use --connected with list") }
         guard command == .watch || (!individual && seconds == nil) else {
             throw Failure("--all and --seconds are for the live watch")

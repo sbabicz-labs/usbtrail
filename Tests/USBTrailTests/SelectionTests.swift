@@ -10,7 +10,7 @@ final class SelectionTests: XCTestCase {
         for (id, location): (UInt64, UInt32) in [(1, 0x02135000), (2, 0x02300000), (3, 0x04100000)] {
             state.devices[id] = Device(location: location, address: 3, product: "Disk \(id)",
                                        vendorID: 1, productID: 2, speed: nil, functions: [.storage])
-            state.disks[id] = (id, 123, 456)
+            state.disks[id] = Snapshot.Disk(device: id, read: 123, written: 456)
         }
         XCTAssertEqual(try state.selecting(port: nil, connected: true).ports.keys.sorted(), [2, 3])
         XCTAssertTrue(try state.selecting(port: 1, connected: true).changes(from: nil).isEmpty)
@@ -22,12 +22,24 @@ final class SelectionTests: XCTestCase {
         XCTAssertThrowsError(try state.selecting(port: 99))
     }
 
+    func testAnUnmappedDevicePreventsAttributingBusTotalsToOnePort() throws {
+        var state = Snapshot()
+        state.rootPorts = [0x02100000: 2]
+        state.operations = [2: 21]
+        state.devices[1] = Device(location: 0x02200000, address: 5, product: "Extra device",
+                                  vendorID: 1, productID: 2, speed: nil, functions: [])
+        var later = state
+        later.operations[2] = 31
+        XCTAssertEqual(later.changes(from: state).first?.source, "Bus 2")
+        XCTAssertTrue(try later.selecting(port: 2).operations.isEmpty)
+    }
+
     func testCaptureFilterMatchesOnlySelectedRoutesAndTheirHubs() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         var pcap: [UInt8] = [
             0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            255, 255, 0, 0, 10, 1, 0, 0,
+            255, 255, 0, 0, 10, 1, 0, 0
         ]
         let routes: [UInt32] = [0x01100000, 0x02100000, 0x02300000, 0x02134000, 0x02200000]
         for (index, location) in routes.enumerated() {
