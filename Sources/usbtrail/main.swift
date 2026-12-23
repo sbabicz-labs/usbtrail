@@ -4,16 +4,34 @@ import Foundation
 let usage = """
 usbtrail  ·  USB-C activity on your Mac
 
-  usbtrail              Watch ports, devices and available USB transfers
-  usbtrail --all        Show each transfer instead of grouping data by endpoint
-  usbtrail list         Show current ports and devices once
-  usbtrail read FILE    Replay a Darwin USB pcap or pcapng file (- for stdin)
-  usbtrail demo         Try a synthetic device session without hardware
-  usbtrail --help       Show this help
+  usbtrail [watch] [--port N|all] [--seconds N] [--all]
+  usbtrail list [--connected] [--port N]
+  usbtrail config [--port N|all]
+  usbtrail read FILE
+  usbtrail demo
 
-Plug in a device while watching. Press Ctrl-C to stop.
-No XHC capture interface? Port events and available controller counters still work.
+Run list to find physical USB-C numbers. --connected hides idle ports.
+Watch follows your saved port. --port overrides it for this run only.
+Use config --port 2 to save a default or config --port all to reset.
+--all shows individual transfers. --seconds stops the watch automatically.
+read accepts Darwin USB pcap or pcapng (- for stdin). demo needs no device.
+
+Add --json for an array from list, an object from config, or one event per line.
+Press Ctrl-C to stop. Without XHC, port events and available counters still work.
 """
+
+var jsonOutput = false
+
+func writeJSON(_ value: some Encodable) {
+    do {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        print(String(decoding: try encoder.encode(value), as: UTF8.self))
+    } catch {
+        fputs("usbtrail: JSON encoding failed\n", stderr)
+        exit(1)
+    }
+}
 
 let terminal = isatty(STDOUT_FILENO) == 1
 let color = terminal && getenv("NO_COLOR") == nil && ProcessInfo.processInfo.environment["TERM"] != "dumb"
@@ -29,10 +47,17 @@ func style(_ text: String, _ code: String) -> String {
 }
 
 func title(_ mode: String, _ detail: String) {
+    guard !jsonOutput else { return }
     print("\(style("usbtrail", "1;36"))  /  \(style(mode, "1"))    \(detail)")
 }
 
 func display(_ event: Event, _ time: Date) {
+    if jsonOutput {
+        var row = event
+        row.timestamp = time.timeIntervalSince1970
+        writeJSON(row)
+        return
+    }
     let tint: String
     switch event.kind {
     case .plug, .attach, .complete: tint = "1;32"
@@ -65,83 +90,120 @@ func replay(_ file: String) throws {
         records += count
     }
     guard records > 0 else { throw Failure("Capture contains no USB records") }
-    print("\(records) USB records")
+    if !jsonOutput { print("\(records) USB records") }
 }
 
-func monitor(once: Bool, all: Bool = false) throws {
-    var state = try Snapshot.current()
-    title(once ? "SNAPSHOT" : "LIVE", once ? "Local USB registry" : "Connect a USB-C accessory · Ctrl-C to stop")
-    state.changes(from: nil).forEach(show)
-    if state.ports.isEmpty {
-        show(Event(.info, "Ports", "No USB-C port state exposed · using USB bus IDs"))
+func monitor(_ options: Options, port: Int?) throws {
+    let once = options.command == .list
+    var state = try Snapshot.current().selecting(port: port, connected: options.connected)
+    let initial = state.changes(from: nil)
+    if once && jsonOutput {
+        writeJSON(initial)
+        return
     }
-    if state.devices.isEmpty {
-        show(Event(.info, "Devices", "No external USB devices detected"))
+    let scope = port.map { " · USB-C \($0)" } ?? ""
+    title((once ? "SNAPSHOT" : "LIVE") + scope, once ? "Local USB registry" : "Connect a USB-C accessory · Ctrl-C to stop")
+    initial.forEach(show)
+    if options.connected && initial.isEmpty {
+        show(Event(.info, "Ports", "No connected USB-C ports detected", port: port))
+    } else {
+        if state.ports.isEmpty && !options.connected {
+            show(Event(.info, "Ports", "No USB-C port state exposed · using USB bus IDs"))
+        }
+        if state.devices.isEmpty {
+            show(Event(.info, "Devices", "No external USB devices detected", port: port))
+        }
     }
     guard !once else { return }
 
     var captures = [String: Capture]()
     func connectInterfaces() {
+        if let port, state.rootPorts.isEmpty {
+            show(Event(.info, "Packets", "No USB route for this port · showing connector events only", port: port))
+            return
+        }
         do {
             for name in try Capture.interfaces() where captures[name] == nil {
                 do {
-                    captures[name] = try Capture(interface: name, summarize: !all)
-                    let mode = all ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
-                    show(Event(.info, name, mode))
+                    let capture = try Capture(interface: name, summarize: !options.individual)
+                    if port != nil { try capture.restrictToPorts(Set(state.rootPorts.keys)) }
+                    captures[name] = capture
+                    let mode = options.individual ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
+                    show(Event(.info, name, mode, port: port))
                 } catch {
-                    show(Event(.error, name, "\(error)"))
+                    show(Event(.error, name, "\(error)", port: port))
                 }
             }
         } catch {
-            show(Event(.error, "Capture", "\(error)"))
+            show(Event(.error, "Capture", "\(error)", port: port))
         }
     }
     connectInterfaces()
-    if captures.isEmpty {
-        show(Event(.info, "Packets", "XHC unavailable · try usbtrail read FILE"))
+    if captures.isEmpty && (port == nil || !state.rootPorts.isEmpty) {
+        show(Event(.info, "Packets", "XHC unavailable · try usbtrail read FILE", port: port))
     }
-    var next = ProcessInfo.processInfo.systemUptime + 0.5
+    let start = ProcessInfo.processInfo.systemUptime
+    let end = options.seconds.map { start + Double($0) } ?? .infinity
+    var next = start + 0.5
     while true {
+        let now = ProcessInfo.processInfo.systemUptime
         try autoreleasepool {
-            if ProcessInfo.processInfo.systemUptime >= next {
+            if now >= next || now >= end {
                 for (name, capture) in captures { capture.flush(interface: name).forEach(show) }
-                let current = try Snapshot.current()
+                let current = try Snapshot.current().selecting(port: port)
                 let events = current.changes(from: state)
                 events.forEach(show)
-                if events.contains(where: { $0.kind == .plug || $0.kind == .attach }) { connectInterfaces() }
+                let remap = port != nil && state.rootPorts != current.rootPorts
+                if remap { captures.removeAll() }
                 state = current
-                next = ProcessInfo.processInfo.systemUptime + 0.5
+                if now < end && (remap || events.contains(where: { $0.kind == .plug || $0.kind == .attach })) {
+                    connectInterfaces()
+                }
+                next = now + 0.5
             }
+            guard now < end else { return }
             var busy = false
             for (name, capture) in captures {
                 do {
                     if try capture.drain(on: state, emit: display) == 256 { busy = true }
                 } catch {
                     captures[name] = nil
-                    show(Event(.error, name, "Capture stopped · \(error)"))
+                    show(Event(.error, name, "Capture stopped · \(error)", port: port))
                 }
             }
-            if !busy { Thread.sleep(forTimeInterval: captures.isEmpty ? 0.5 : 0.03) }
+            if !busy { Thread.sleep(forTimeInterval: min(end - now, captures.isEmpty ? 0.5 : 0.03)) }
         }
+        if now >= end { break }
     }
 }
 
 setlinebuf(stdout)
 do {
-    let args = Array(CommandLine.arguments.dropFirst())
-    switch args {
-    case []: try monitor(once: false)
-    case ["--all"]: try monitor(once: false, all: true)
-    case ["list"]: try monitor(once: true)
-    case ["demo"]:
+    let options = try Options(Array(CommandLine.arguments.dropFirst()))
+    jsonOutput = options.json
+    let settings = Settings()
+    switch options.command {
+    case .watch:
+        try monitor(options, port: options.portSpecified ? options.port : settings.read())
+    case .list:
+        try monitor(options, port: options.port)
+    case .config:
+        if options.portSpecified { try settings.save(options.port) }
+        let saved = try settings.read()
+        if jsonOutput {
+            writeJSON(["port": saved])
+        } else {
+            title("CONFIG", "Default watch · " + (saved.map { "USB-C \($0)" } ?? "all ports"))
+            print(clean(settings.url.path))
+        }
+    case .demo:
         title("DEMO", "Synthetic USB-C session · no hardware access")
         try demo { event in
-            if terminal { Thread.sleep(forTimeInterval: 0.35) }
+            if terminal && !jsonOutput { Thread.sleep(forTimeInterval: 0.35) }
             show(event)
         }
-    case ["--help"], ["-h"]: print(usage)
-    case _ where args.count == 2 && args[0] == "read": try replay(args[1])
-    default: throw Failure(usage)
+    case .read(let path): try replay(path)
+    case .help: print(usage)
     }
 } catch {
     fputs("usbtrail: \(error)\n", stderr)

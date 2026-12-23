@@ -9,15 +9,18 @@ struct Transfers {
     }
 
     private var descriptors: [Request: UInt8] = [:]
-    private var activity: [String: (source: String, pipe: String, count: Int, bytes: UInt64)] = [:]
+    private var activity: [String: (source: String, pipe: String, port: Int?, transfer: Event.Transfer)] = [:]
     var summarize = false
 
     mutating func flush() -> [Event] {
         defer { activity.removeAll(keepingCapacity: true) }
         return activity.keys.sorted().compactMap { key in
             guard let row = activity[key] else { return nil }
-            let noun = row.count == 1 ? "transfer" : "transfers"
-            return Event(.activity, row.source, "\(row.pipe) · \(row.count) \(noun) · \(row.bytes) B")
+            let noun = row.transfer.count == 1 ? "transfer" : "transfers"
+            let detail = "\(row.pipe) · \(row.transfer.count) \(noun) · \(row.transfer.bytes) B"
+            var event = Event(.activity, row.source, detail, port: row.port)
+            event.transfer = row.transfer
+            return event
         }
     }
 
@@ -34,15 +37,19 @@ struct Transfers {
         let direction = bytes[30] & 0x80 == 0 ? "OUT" : "IN"
         let transfer = ["CTRL", "ISO", "BULK", "INTR"][Int(bytes[31])]
         let source = state.source(location, Int(bytes[29]))
+        let port = state.rootPorts[location & 0xfff00000]
         let failed = !submit && status != 0
         let pipe = "\(transfer) \(direction) ep\(endpoint)"
+        var metadata = Event.Transfer(bus: location >> 24, address: bytes[29], endpoint: endpoint, type: transfer,
+                                      direction: direction, bytes: UInt64(amount), status: status)
         if summarize, bytes[31] != 0, !failed {
             if !submit {
-                let key = "\(source) \(pipe)"
-                var row = activity[key] ?? (source, pipe, 0, 0)
-                row.count += 1
-                row.bytes += UInt64(amount)
-                activity[key] = row
+                let key = "\(location) \(source) \(pipe)"
+                if let prior = activity[key] {
+                    metadata.count += prior.transfer.count
+                    metadata.bytes += prior.transfer.bytes
+                }
+                activity[key] = (source, pipe, port, metadata)
             }
             return []
         }
@@ -72,13 +79,15 @@ struct Transfers {
                     let roles = configuration(body)
                     if !roles.isEmpty {
                         detail += " · " + Function.allCases.filter(roles.contains).map(\.rawValue).joined(separator: " + ")
-                        flags = reviews(roles, at: source)
+                        flags = reviews(roles, at: source, port: port)
                     }
                 }
             }
         }
         let kind: Event.Kind = failed ? .error : (submit ? .request : .complete)
-        return [Event(kind, source, detail)] + flags
+        var event = Event(kind, source, detail, port: port)
+        event.transfer = metadata
+        return [event] + flags
     }
 }
 

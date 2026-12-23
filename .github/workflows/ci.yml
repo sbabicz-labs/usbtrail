@@ -38,11 +38,19 @@ jobs:
       - name: Test and build a universal Mac executable
         run: |
           xcrun swift test -Xswiftc -warnings-as-errors
-          xcrun swift build -c release --arch arm64 --arch x86_64
-          bin="$(xcrun swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/usbtrail"
+          scripts/build-macos.sh
+          bin=.build/dist/usbtrail
           lipo -archs "$bin" | grep -w arm64
           lipo -archs "$bin" | grep -w x86_64
           "$bin" demo > "$RUNNER_TEMP/demo.txt"
           grep -q 'GET_DESCRIPTOR Device' "$RUNNER_TEMP/demo.txt"
           grep -q 'Storage also exposes a keyboard' "$RUNNER_TEMP/demo.txt"
-          "$bin" list > /dev/null
+          "$bin" list --connected --json > "$RUNNER_TEMP/ports.json"
+          xcrun swift -e 'import Foundation
+            let ports = try JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile())
+            precondition(ports is [[String: Any]])' < "$RUNNER_TEMP/ports.json"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/usbtrail-config"
+          "$bin" config --port 2 > /dev/null
+          test "$("$bin" config --json)" = '{"port":2}'
+          "$bin" demo --json > "$RUNNER_TEMP/events.jsonl"
+          grep -q '"kind":"REVIEW"' "$RUNNER_TEMP/events.jsonl"

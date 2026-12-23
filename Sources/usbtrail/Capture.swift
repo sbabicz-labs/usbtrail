@@ -62,6 +62,20 @@ final class Capture {
         handle = capture
     }
 
+    func restrictToPorts(_ roots: Set<UInt32>) throws {
+        guard !roots.isEmpty else { throw Failure("Cannot capture without a USB-C route") }
+        // locationID is little endian. Match the bus and first hub tier, including downstream devices.
+        let expression = roots.sorted().map {
+            "(link[27] = \($0 >> 24) and (link[26] & 240) = \(($0 >> 16) & 240))"
+        }.joined(separator: " or ")
+        var filter = bpf_program()
+        guard pcap_compile(handle, &filter, expression, 1, PCAP_NETMASK_UNKNOWN) == 0 else {
+            throw Failure("Cannot compile the USB-C filter")
+        }
+        defer { pcap_freecode(&filter) }
+        guard pcap_setfilter(handle, &filter) == 0 else { throw Failure("Cannot apply the USB-C filter") }
+    }
+
     deinit { pcap_close(handle) }
 
     // Finite batches keep a busy storage device from starving hotplug updates.

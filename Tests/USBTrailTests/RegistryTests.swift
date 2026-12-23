@@ -64,7 +64,7 @@ final class RegistryTests: XCTestCase {
         XCTAssertTrue(state.changes(from: nil).isEmpty)
         var later = state
         later.operations[0] = 31
-        XCTAssertEqual(later.changes(from: state), [Event(.activity, "USB-C 1", "+7 controller operations")])
+        XCTAssertEqual(later.changes(from: state), [Event(.activity, "USB-C 1", "+7 controller operations", port: 1)])
         XCTAssertTrue(state.changes(from: later).isEmpty)
     }
 

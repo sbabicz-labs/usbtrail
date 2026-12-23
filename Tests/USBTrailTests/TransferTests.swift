@@ -68,7 +68,11 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(failed, on: state)[0].kind, .error)
         let setup = frame([0, 9, 1, 0, 0, 0, 0, 0])
         XCTAssertEqual(try decoder.decode(setup, on: state)[0].kind, .request)
-        XCTAssertEqual(decoder.flush(), [Event(.activity, "Bus 1 #4", "BULK IN ep2 · 3 transfers · 48 B")])
+        let totals = decoder.flush()
+        XCTAssertEqual(totals.count, 1)
+        XCTAssertEqual(totals[0].detail, "BULK IN ep2 · 3 transfers · 48 B")
+        XCTAssertEqual(totals[0].transfer?.bytes, 48)
+        XCTAssertEqual(totals[0].transfer?.count, 3)
         XCTAssertTrue(decoder.flush().isEmpty)
     }
 
