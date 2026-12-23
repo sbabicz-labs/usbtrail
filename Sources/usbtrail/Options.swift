@@ -69,14 +69,13 @@ struct Settings {
 
     func read() throws -> Int? {
         do {
-            let values = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: url))
+            guard let data = try smallFile(url) else { return nil }
+            let values = try JSONDecoder().decode([String: Int].self, from: data)
             if values.isEmpty { return nil }
             guard values.count == 1, let port = values["port"], port > 0 else { throw Failure("Invalid port") }
             return port
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
         } catch {
-            throw Failure("Cannot read usbtrail/config.json. Expected {\"port\":2} or {} for all ports")
+            throw Failure("Cannot read usbtrail/config.json. Use a regular file with {\"port\":2} or {} for all ports")
         }
     }
 
@@ -85,4 +84,19 @@ struct Settings {
         let data = try JSONEncoder().encode(port.map { ["port": $0] } ?? [:])
         try data.write(to: url, options: .atomic)
     }
+}
+
+// Only absence means "no preference". A broken link must never widen the watch.
+func smallFile(_ url: URL) throws -> Data? {
+    let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    if descriptor == -1 && errno == ENOENT { return nil }
+    guard descriptor >= 0 else { throw Failure("Cannot open local file") }
+    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? file.close() }
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= 4096,
+          let data = try file.read(upToCount: 4097), data.count == info.st_size else {
+        throw Failure("Expected a regular file up to 4 KiB")
+    }
+    return data
 }

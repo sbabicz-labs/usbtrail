@@ -75,6 +75,22 @@ final class SelectionTests: XCTestCase {
         }
     }
 
+    func testBrokenLinkAndOversizedSettingsNeverSelectAllPorts() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = Settings(directory: directory)
+        try settings.save(2)
+        try Data(("{}" + String(repeating: " ", count: 4096)).utf8).write(to: settings.url)
+        XCTAssertThrowsError(try settings.read())
+        try FileManager.default.removeItem(at: settings.url)
+        try FileManager.default.createSymbolicLink(at: settings.url,
+                                                   withDestinationURL: directory.appendingPathComponent("missing"))
+        XCTAssertThrowsError(try settings.read())
+        try settings.save(2)
+        XCTAssertEqual(try settings.read(), 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("missing").path))
+    }
+
     func testMachineEventsIncludeStructuredEvidence() throws {
         var events = [Event]()
         try demo { events.append($0) }
