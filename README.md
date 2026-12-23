@@ -81,6 +81,14 @@ Open the `usbtrail` folder in Codex on the Mac you want to inspect. The [`$usbtr
 
 Install the verified binary above or let the agent build it locally with the Xcode command line tools. An agent should run `usbtrail update --check --json` when you request a version check. It should only install a release when you explicitly request the update.
 
+To pin both the CLI source and the skill to [v1.1.0](https://github.com/sbabicz-labs/usbtrail/commit/7974f0384e466df1229ac9d444aedeb89d528c2f), run this in the parent directory before opening Codex.
+
+```sh
+git clone --no-checkout https://github.com/sbabicz-labs/usbtrail.git &&
+cd usbtrail &&
+git checkout --detach 7974f0384e466df1229ac9d444aedeb89d528c2f
+```
+
 Try either prompt.
 
 > Use $usbtrail to list connected ports. Explain unexpected device functions.
