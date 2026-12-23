@@ -30,4 +30,4 @@ Watch, demo and replay emit one JSON object per line. Check the process exit cod
 - `transfer` contains bus, address, endpoint, direction, type, status, bytes and count. Count completed bytes once, using `DONE` or grouped `I/O` rows with a transfer. Exclude submissions and separate disk or controller counters.
 - If XHC is unavailable, explain that only registry events and available counters were observed. Keep macOS protections enabled. A review warrants checking whether a capability was expected. No alerts cannot establish safety.
 
-Keep captures local. Omit private device names and paths when sharing results. The upstream project accepts public issues only.
+Keep captures local. Omit private device names and paths when sharing results. Follow the repository’s current feedback policy in AGENTS.md. Do not submit public patches.

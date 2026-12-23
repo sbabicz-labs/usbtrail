@@ -155,7 +155,7 @@ python3 scripts/sbom.py v1.1.0 > .build/dist/usbtrail.cdx.json
 
 [Review the checks and limits](docs/security-review.md) or verify GitHub’s attestation for the downloaded release binary with `gh release verify-asset v1.1.0 "$HOME/.local/bin/usbtrail" -R sbabicz-labs/usbtrail`.
 
-[CI](.github/workflows/ci.yml) runs on the [smallest native macOS Namespace runner](https://namespace.so/docs/reference/github-actions/runner-configuration), with 6 vCPUs and 14 GB of memory. It fetches the exact push SHA and checks the Apple signature and SHA-256 of the Swift compiler before testing and building both architectures. CI also validates the binary’s SBOM with a hash-pinned CycloneDX CLI. A [manual CodeQL workflow](.github/workflows/security.yml) uses a pinned scanner and an Apple-verified compiler on macOS 26. No third-party actions run. Release tags are protected against updates and deletion, and release assets are immutable.
+[CI](.github/workflows/ci.yml) requests the `nscloud-macos-goldengate-arm64-4x7` [Namespace macOS runner](https://namespace.so/docs/reference/github-actions/runner-configuration). It fetches the exact push SHA and checks the Apple signature and SHA-256 of the Swift compiler before testing and building both architectures. CI also validates the binary’s SBOM with a hash-pinned CycloneDX CLI. A [manual CodeQL workflow](.github/workflows/security.yml) uses a pinned scanner and an Apple-verified compiler on macOS 26. No third-party actions run. Release tags are protected against updates and deletion, and release assets are immutable.
 
 ## Feedback
 
