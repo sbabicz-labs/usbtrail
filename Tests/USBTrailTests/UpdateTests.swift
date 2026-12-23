@@ -29,6 +29,7 @@ final class UpdateTests: XCTestCase {
 
     func testUpdateFlagsAreExplicit() throws {
         XCTAssertEqual(try Options(["--version"]).command, .version)
+        XCTAssertEqual(try Options(["version", "--json"]).command, .version)
         XCTAssertEqual(try Options(["update", "--check", "--json"]).command, .update(checkOnly: true))
         XCTAssertEqual(try Options(["update"]).command, .update(checkOnly: false))
         for args in [["update", "--port", "2"], ["update", "--seconds", "3"], ["--check"],
@@ -44,6 +45,15 @@ final class UpdateTests: XCTestCase {
         for value in ["", "1.2.3", "v1.2", "v1..2.3", "v2.0.0-beta", "v1.0.02", "v1.0.2\n",
                       "v1.2.3/extra", "v4294967296.0.0"] {
             XCTAssertThrowsError(try Release.newer(value))
+        }
+    }
+
+    func testOnlyNewerStableVersionsProduceNotifications() {
+        let latest = "v4294967295.0.0"
+        XCTAssertEqual(Updates.notification(for: latest),
+                       "usbtrail \(latest) available (installed \(Release.installed)). Run usbtrail update")
+        for value in [Release.installed, "v0.0.0", "v99.0.0-beta", "v9.0.0\nrun command", "latest"] {
+            XCTAssertNil(Updates.notification(for: value))
         }
     }
 

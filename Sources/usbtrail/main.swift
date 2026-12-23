@@ -2,26 +2,28 @@ import Darwin
 import Foundation
 
 let usage = """
-usbtrail  ·  USB-C activity on your Mac
+usbtrail \(Release.installed)  ·  USB-C activity on your Mac
 
-  usbtrail [watch] [--port N|all] [--seconds N] [--all]
+  usbtrail [watch] [--port N|all] [--seconds N] [--packets | --summary]
   usbtrail list [--connected] [--port N]
-  usbtrail config [--port N|all]
+  usbtrail config [--port N|all] [--demo on|off]
   usbtrail read FILE
-  usbtrail demo
-  usbtrail --version
+  usbtrail demo                 (disabled until config --demo on)
+  usbtrail version              (also --version)
   usbtrail update [--check]
 
 Run list to find physical USB-C numbers. --connected hides idle ports.
 Watch follows your saved port. --port overrides it for this run only.
 Use config --port 2 to save a default or config --port all to reset.
---all shows individual transfers. --seconds stops the watch automatically.
-read accepts Darwin USB pcap or pcapng (- for stdin). demo needs no device.
+Watch shows individual records by default. --summary groups data by endpoint.
+--all aliases --packets. --seconds stops the watch automatically.
+read accepts Darwin USB or USB 2.0 analyzer pcap/pcapng (- for stdin).
+config --demo off disables synthetic output. No demo data is saved.
 
 update --check reports the newest release. update verifies and installs it.
 Interactive list and watch check GitHub daily. Set USBTRAIL_NO_UPDATE_CHECK=1 to skip.
 Use --json for machine-readable results. Watches and replays emit one event per line.
-Press Ctrl-C to stop. Without XHC, port events and available counters still work.
+Press Ctrl-C to stop. Without XHC, only ports, device details and counters are live.
 """
 
 var jsonOutput = false
@@ -44,7 +46,7 @@ let color = terminal && getenv("NO_COLOR") == nil && ProcessInfo.processInfo.env
 let clock: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "HH:mm:ss.SSS"
+    formatter.dateFormat = "HH:mm:ss"
     return formatter
 }()
 
@@ -54,13 +56,14 @@ func style(_ text: String, _ code: String) -> String {
 
 func title(_ mode: String, _ detail: String) {
     guard !jsonOutput else { return }
-    print("\(style("usbtrail", "1;36"))  /  \(style(mode, "1"))    \(detail)")
+    let name = style("usbtrail " + Release.installed, "1;36")
+    print("\(name)  /  \(style(mode, "1"))    \(detail)")
 }
 
 func display(_ event: Event, _ time: Date) {
     if jsonOutput {
         var row = event
-        row.timestamp = time.timeIntervalSince1970
+        row.timestamp = row.record.map { Double($0.timestampMicros) / 1_000_000 } ?? time.timeIntervalSince1970
         writeJSON(row)
         return
     }
@@ -73,21 +76,43 @@ func display(_ event: Event, _ time: Date) {
     case .activity, .info: tint = "90"
     default: tint = "36"
     }
-    let stamp = style(clock.string(from: time), "90")
-    let tag = style(event.kind.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0), tint)
+    let micros = event.record?.timestampMicros ?? Int64(time.timeIntervalSince1970 * 1_000_000)
+    let seconds = Date(timeIntervalSince1970: Double(micros / 1_000_000))
+    let fraction = event.record == nil ? String(format: ".%03d", Int(micros / 1000 % 1000))
+                                       : String(format: ".%06d", Int(micros % 1_000_000))
+    let stamp = clock.string(from: seconds) + fraction
+    let tag = style(event.kind.rawValue.padding(toLength: 8, withPad: " ", startingAt: 0), tint)
     let source = event.source + String(repeating: " ", count: max(0, 12 - event.source.count))
+    let prefix = "\(style(stamp, "90"))  \(tag)  \(style(source, "1"))"
+    let number = event.record.map { "\($0.interface ?? "")#\($0.number) " } ?? ""
+    let setup = event.transfer?.setup.map { " · " + $0.fields } ?? ""
+    let detail = number + event.detail + setup
+    let column = stamp.count + source.count + 14
+    print(prefix + layout(detail, column: column))
+}
+
+func layout(_ detail: String, column: Int) -> String {
     var window = winsize()
-    let wrap = terminal && ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) == 0 && window.ws_col > 0
-        && 25 + source.count + event.detail.count > Int(window.ws_col)
-    let gap = wrap ? "\n  " : "  "
-    print("\(stamp)  \(tag)  \(style(source, "1"))\(gap)\(event.detail)")
+    guard terminal, ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) == 0, window.ws_col > 0,
+          column + detail.count > Int(window.ws_col) else { return "  " + detail }
+    var line = ""
+    var result = ""
+    for field in detail.components(separatedBy: " · ") {
+        if !line.isEmpty && line.count + field.count + 5 > Int(window.ws_col) {
+            result += "\n  " + line
+            line = ""
+        }
+        line += (line.isEmpty ? "" : " · ") + field
+    }
+    return result + "\n  " + line
 }
 
 func show(_ event: Event) { display(event, Date()) }
 
 func replay(_ file: String) throws {
     let capture = try Capture(file: file)
-    title("REPLAY", "Darwin USB · capture time (local)")
+    let format = capture.isAnalyzer ? "USB 2.0 packets" : "Darwin USB transfers"
+    title("REPLAY", format + " · capture time (local)")
     var records = 0
     let state = Snapshot()
     while true {
@@ -101,13 +126,13 @@ func replay(_ file: String) throws {
 
 func present(_ state: Snapshot, options: Options, port: Int?) {
     let once = options.command == .list
-    let initial = state.changes(from: nil)
+    let initial = state.changes(from: nil, endpoints: endpoints)
     if once && jsonOutput {
         writeJSON(initial)
         return
     }
     let scope = port.map { " · USB-C \($0)" } ?? ""
-    let hint = once ? "Local USB registry" : "Connect a USB-C accessory · Ctrl-C to stop"
+    let hint = once ? "Local USB registry" : "Connect a USB-C device · Ctrl-C to stop"
     title((once ? "SNAPSHOT" : "LIVE") + scope, hint)
     initial.forEach(show)
     if options.connected && initial.isEmpty {
@@ -133,7 +158,7 @@ func connectInterfaces(_ captures: inout [String: Capture], state: Snapshot, por
                 let capture = try Capture(interface: name, summarize: !individual)
                 if port != nil { try capture.restrictToPorts(Set(state.rootPorts.keys)) }
                 captures[name] = capture
-                let mode = individual ? "Every transfer" : "Data grouped by endpoint · use --all for every transfer"
+                let mode = individual ? "Individual USB transfers" : "Grouped data · --packets shows records"
                 show(Event(.info, name, mode, port: port))
             } catch {
                 show(Event(.error, name, "\(error)", port: port))
@@ -164,7 +189,7 @@ func monitor(_ options: Options, port: Int?) throws {
     var captures = [String: Capture]()
     connectInterfaces(&captures, state: state, port: port, individual: options.individual)
     if captures.isEmpty && (port == nil || !state.rootPorts.isEmpty) {
-        show(Event(.info, "Packets", "XHC unavailable · try usbtrail read FILE", port: port))
+        show(Event(.info, "Packets", "XHC unavailable · no live packets · use usbtrail read FILE", port: port))
     }
     let start = ProcessInfo.processInfo.systemUptime
     let end = options.seconds.map { start + Double($0) } ?? .infinity
@@ -175,7 +200,7 @@ func monitor(_ options: Options, port: Int?) throws {
             if now >= next || now >= end {
                 for (name, capture) in captures { capture.flush(interface: name).forEach(show) }
                 let current = try Snapshot.current().selecting(port: port)
-                let events = current.changes(from: state)
+                let events = current.changes(from: state, endpoints: endpoints)
                 events.forEach(show)
                 let remap = port != nil && state.rootPorts != current.rootPorts
                 if remap { captures.removeAll() }
@@ -211,8 +236,8 @@ func update(checkOnly: Bool) async throws {
                          updateAvailable: newer && !install, updated: install))
     } else if install {
         print("Updated usbtrail \(Release.installed) → \(release.tagName) · SHA-256 verified")
-    } else if newer {
-        print("usbtrail \(release.tagName) available (installed \(Release.installed)). Run usbtrail update")
+    } else if let message = Updates.notification(for: release.tagName) {
+        print(message)
     } else {
         print("usbtrail \(Release.installed) · no newer release (latest \(release.tagName))")
     }
@@ -228,7 +253,7 @@ do {
     let cache = URL.cachesDirectory.appendingPathComponent("io.github.sbabicz-labs.usbtrail/latest")
     switch options.command {
     case .watch:
-        let port = try options.portSpecified ? options.port : settings.read()
+        let port = try options.portSpecified ? options.port : settings.read().port
         if notify { Task.detached { await Updates.notice(cache: cache) } }
         try monitor(options, port: port)
     case .list:
@@ -239,19 +264,25 @@ do {
     case .update(let checkOnly):
         try await update(checkOnly: checkOnly)
     case .config:
-        if options.portSpecified { try settings.save(options.port) }
-        let saved = try settings.read()
+        let saved = try settings.configure(options)
+        let enabled = saved.demo == true
         if jsonOutput {
-            writeJSON(["port": saved])
+            print("{\"demo\":\(enabled),\"port\":\(saved.port.map(String.init) ?? "null")}")
         } else {
-            title("CONFIG", "Default watch · " + (saved.map { "USB-C \($0)" } ?? "all ports"))
+            title("CONFIG", "Default watch · " + (saved.port.map { "USB-C \($0)" } ?? "all ports"))
+            print("Synthetic demo · " + (enabled ? "on" : "off"))
             print(clean(settings.url.path))
         }
     case .demo:
+        guard try settings.read().demo == true else {
+            throw Failure("Demo is disabled. Enable synthetic output with usbtrail config --demo on")
+        }
         title("DEMO", "Synthetic USB-C session · no hardware access")
         try demo { event in
             if terminal && !jsonOutput { Thread.sleep(forTimeInterval: 0.35) }
-            show(event)
+            var row = event
+            row.synthetic = true
+            show(row)
         }
     case .read(let path): try replay(path)
     case .help: print(usage)

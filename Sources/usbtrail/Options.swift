@@ -10,7 +10,7 @@ struct Options {
             case ["list"]: self = .list
             case ["config"]: self = .config
             case ["demo"]: self = .demo
-            case ["--version"]: self = .version
+            case ["--version"], ["version"]: self = .version
             case ["update", "--check"]: self = .update(checkOnly: true)
             case ["update"]: self = .update(checkOnly: false)
             case ["--help"], ["-h"]: self = .help
@@ -20,11 +20,13 @@ struct Options {
         }
     }
 
-    let command: Command
+    private(set) var command: Command = .watch
     var port: Int?
     var portSpecified = false
     var connected = false
-    var individual = false
+    var demo: Bool?
+    private var packets: Bool?
+    var individual: Bool { packets ?? true }
     var json = false
     var seconds: Int?
 
@@ -32,26 +34,37 @@ struct Options {
         var remaining = args[...]
         var words = [String]()
         while let arg = remaining.popFirst() {
-            switch arg {
-            case "--port":
-                guard !portSpecified, let value = remaining.popFirst() else {
-                    throw Failure("Use --port once with a USB-C number or all")
-                }
-                portSpecified = true
-                port = try Self.parsePort(value)
-            case "--seconds":
-                guard seconds == nil, let value = remaining.popFirst(), let duration = Int(value), duration > 0 else {
-                    throw Failure("--seconds needs a positive whole number")
-                }
-                seconds = duration
-            case "--connected": connected = true
-            case "--all": individual = true
-            case "--json": json = true
-            default: words.append(arg)
-            }
+            if arg == "--json" { json = true } else if try !consume(arg, remaining: &remaining) { words.append(arg) }
         }
         command = try Command(words)
         try validate()
+    }
+
+    private mutating func consume(_ arg: String, remaining: inout ArraySlice<String>) throws -> Bool {
+        switch arg {
+        case "--port":
+            guard !portSpecified, let value = remaining.popFirst() else {
+                throw Failure("Use --port once with a USB-C number or all")
+            }
+            portSpecified = true
+            port = try Self.parsePort(value)
+        case "--seconds":
+            guard seconds == nil, let value = remaining.popFirst(), let duration = Int(value), duration > 0 else {
+                throw Failure("--seconds needs a positive whole number")
+            }
+            seconds = duration
+        case "--connected": connected = true
+        case "--all", "--packets", "--summary":
+            guard packets == nil else { throw Failure("Choose either --packets or --summary") }
+            packets = arg != "--summary"
+        case "--demo":
+            guard demo == nil, let value = remaining.popFirst(), ["on", "off"].contains(value) else {
+                throw Failure("Use config --demo on or config --demo off")
+            }
+            demo = value == "on"
+        default: return false
+        }
+        return true
     }
 
     private static func parsePort(_ value: String) throws -> Int? {
@@ -62,8 +75,10 @@ struct Options {
 
     private func validate() throws {
         guard !connected || command == .list else { throw Failure("Use --connected with list") }
-        guard command == .watch || (!individual && seconds == nil) else {
-            throw Failure("--all and --seconds are for the live watch")
+        guard demo == nil || command == .config else { throw Failure("Use --demo with config") }
+        guard command == .watch || seconds == nil else { throw Failure("Use --seconds with watch") }
+        if packets != nil && command != .watch {
+            guard case .read = command, individual else { throw Failure("Use --packets or --summary with watch") }
         }
         guard !portSpecified || [.list, .watch, .config].contains(command) else {
             throw Failure("--port selects a physical connector on this Mac for watch, list or config")
@@ -72,6 +87,11 @@ struct Options {
 }
 
 struct Settings {
+    struct Values: Codable, Equatable {
+        var port: Int?
+        var demo: Bool?
+    }
+
     let url: URL
 
     init(directory: URL? = nil) {
@@ -81,22 +101,31 @@ struct Settings {
         url = root.appendingPathComponent("usbtrail/config.json")
     }
 
-    func read() throws -> Int? {
+    func read() throws -> Values {
         do {
-            guard let data = try smallFile(url) else { return nil }
-            let values = try JSONDecoder().decode([String: Int].self, from: data)
-            if values.isEmpty { return nil }
-            guard values.count == 1, let port = values["port"], port > 0 else { throw Failure("Invalid port") }
-            return port
+            guard let data = try smallFile(url) else { return Values() }
+            guard let raw = try JSONSerialization.jsonObject(with: data) as? Properties,
+                  raw.keys.allSatisfy({ $0 == "port" || $0 == "demo" }),
+                  !raw.values.contains(where: { $0 is NSNull }) else { throw Failure("Invalid setting") }
+            let values = try JSONDecoder().decode(Values.self, from: data)
+            guard (values.port ?? 1) > 0 else { throw Failure("Invalid port") }
+            return values
         } catch {
-            throw Failure("Cannot read usbtrail/config.json. Use a regular file with {\"port\":2} or {} for all ports")
+            throw Failure("Cannot read usbtrail/config.json. Use a regular file with {\"port\":2,\"demo\":false} or {}")
         }
     }
 
-    func save(_ port: Int?) throws {
+    func save(_ values: Values) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONEncoder().encode(port.map { ["port": $0] } ?? [:])
-        try data.write(to: url, options: .atomic)
+        try JSONEncoder().encode(values).write(to: url, options: .atomic)
+    }
+
+    func configure(_ options: Options) throws -> Values {
+        var saved = try read()
+        if options.portSpecified { saved.port = options.port }
+        if let demo = options.demo { saved.demo = demo }
+        if options.portSpecified || options.demo != nil { try save(saved) }
+        return saved
     }
 }
 

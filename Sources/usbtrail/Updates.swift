@@ -71,9 +71,12 @@ enum Updates {
                                                      withIntermediateDirectories: true)
             try? Data(tag.utf8).write(to: cache, options: .atomic)
         }
-        if (try? Release.newer(tag)) == true {
-            fputs("usbtrail \(tag) available (installed \(Release.installed)). Run usbtrail update\n", stderr)
-        }
+        if let message = notification(for: tag) { fputs(message + "\n", stderr) }
+    }
+
+    static func notification(for tag: String) -> String? {
+        guard (try? Release.newer(tag)) == true else { return nil }
+        return "usbtrail \(tag) available (installed \(Release.installed)). Run usbtrail update"
     }
 
     static func install(_ release: Release) async throws {

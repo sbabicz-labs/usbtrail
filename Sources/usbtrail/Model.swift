@@ -19,7 +19,15 @@ struct Event: Equatable, Encodable {
         case port = "PORT", plug = "PLUG", unplug = "UNPLUG", link = "LINK"
         case device = "DEVICE", attach = "ATTACH", detach = "DETACH", change = "CHANGE"
         case activity = "I/O", request = "SUBMIT", complete = "DONE", error = "ERROR"
-        case review = "REVIEW", info = "INFO"
+        case review = "REVIEW", info = "INFO", endpoint = "ENDPOINT", packet = "PACKET"
+    }
+
+    struct Record: Equatable, Encodable {
+        let number: UInt64
+        let timestampMicros: Int64
+        let capturedBytes: UInt32
+        let originalBytes: UInt32
+        var interface: String?
     }
 
     struct Transfer: Equatable, Encodable {
@@ -31,6 +39,13 @@ struct Event: Equatable, Encodable {
         var bytes: UInt64
         let status: UInt32
         var count = 1
+        var endpointAddress: UInt8?
+        var speed: String?
+        var isoFrames: UInt32?
+        var submittedRecord: UInt64?
+        var requestedBytes: UInt32?
+        var elapsedMicroseconds: Int64?
+        var setup: Setup?
     }
 
     let kind: Kind
@@ -40,6 +55,10 @@ struct Event: Equatable, Encodable {
     let port: Int?
     let link: Port?
     let device: Device?
+    var record: Record?
+    var packet: Packet?
+    var endpoint: Endpoint?
+    var synthetic: Bool?
     var transfer: Transfer?
     var timestamp: Double?
 
@@ -121,6 +140,21 @@ struct Port: Equatable, Encodable {
     }
 }
 
+struct Endpoint: Equatable, Encodable {
+    static let types = ["CTRL", "ISO", "BULK", "INTR"]
+    let address: UInt8
+    let type: String
+    let maxPacketBytes: UInt16
+    let interval: UInt8
+
+    let direction: String
+
+    var detail: String {
+        let pipe = String(format: "0x%02x", address) + " \(type) \(direction)"
+        return "\(pipe) · max \(maxPacketBytes) B" + (interval == 0 ? "" : " · bInterval \(interval)")
+    }
+}
+
 struct Device: Equatable, Encodable {
     let location: UInt32
     let address: Int?
@@ -159,7 +193,7 @@ struct Snapshot {
         return port + (address.map { " #\($0)" } ?? "")
     }
 
-    func changes(from before: Snapshot?) -> [Event] {
+    func changes(from before: Snapshot?, endpoints: (UInt64) -> [Endpoint] = { _ in [] }) -> [Event] {
         let old = before ?? Snapshot()
         var events = [Event]()
         for id in old.devices.keys.sorted() where devices[id] == nil {
@@ -189,6 +223,11 @@ struct Snapshot {
             let kind: Event.Kind = before == nil ? .device : (old.devices[id] == nil ? .attach : .change)
             let port = rootPorts[device.location & 0xfff00000]
             events.append(Event(kind, source, device.summary, port: port, device: device))
+            for endpoint in endpoints(id) {
+                var event = Event(.endpoint, source, endpoint.detail, port: port)
+                event.endpoint = endpoint
+                events.append(event)
+            }
             if old.devices[id]?.functions != device.functions {
                 events += reviews(device.functions, at: source, port: port)
             }

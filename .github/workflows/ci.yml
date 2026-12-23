@@ -43,6 +43,13 @@ jobs:
           bin=.build/dist/usbtrail
           lipo -archs "$bin" | grep -w arm64
           lipo -archs "$bin" | grep -w x86_64
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/usbtrail-config"
+          version="$("$bin" --version --json | jq -er .version)"
+          test "$("$bin" version)" = "usbtrail $version"
+          "$bin" --help | grep -F "usbtrail $version"
+          if "$bin" demo --json > "$RUNNER_TEMP/disabled.jsonl"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/disabled.jsonl"
+          "$bin" config --port 2 --demo on
           "$bin" demo > "$RUNNER_TEMP/demo.txt"
           grep -q 'GET_DESCRIPTOR Device' "$RUNNER_TEMP/demo.txt"
           grep -q 'Storage also exposes a keyboard' "$RUNNER_TEMP/demo.txt"
@@ -50,11 +57,12 @@ jobs:
           xcrun swift -e 'import Foundation
             let ports = try JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile())
             precondition(ports is [[String: Any]])' < "$RUNNER_TEMP/ports.json"
-          export XDG_CONFIG_HOME="$RUNNER_TEMP/usbtrail-config"
-          "$bin" config --port 2 > /dev/null
-          test "$("$bin" config --json)" = '{"port":2}'
           "$bin" demo --json > "$RUNNER_TEMP/events.jsonl"
-          grep -q '"kind":"REVIEW"' "$RUNNER_TEMP/events.jsonl"
+          jq -es 'all(.synthetic == true) and any(.kind == "REVIEW")' "$RUNNER_TEMP/events.jsonl"
+          "$bin" config --demo off
+          "$bin" config --json | jq -e '.port == 2 and .demo == false'
+          if "$bin" demo --json > "$RUNNER_TEMP/disabled.jsonl"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/disabled.jsonl"
 
       - name: Generate and validate the release SBOM
         env:

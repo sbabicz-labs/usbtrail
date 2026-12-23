@@ -16,6 +16,17 @@ final class SelectionTests: XCTestCase {
         XCTAssertTrue(try state.selecting(port: 1, connected: true).changes(from: nil).isEmpty)
         let selected = try state.selecting(port: 2)
         XCTAssertEqual(selected.changes(from: nil).map(\.port), [2, 2])
+        let endpoints = selected.changes(from: nil) { id in
+            XCTAssertEqual(id, 1)
+            return [Endpoint(address: 0x81, type: "INTR", maxPacketBytes: 8, interval: 8, direction: "IN")]
+        }
+        XCTAssertEqual(endpoints.last?.kind, .endpoint)
+        XCTAssertEqual(endpoints.last?.port, 2)
+        XCTAssertEqual(endpoints.last?.detail, "0x81 INTR IN · max 8 B · bInterval 8")
+        XCTAssertTrue(selected.changes(from: selected) { _ in
+            XCTFail("Do not query unchanged devices during polling")
+            return []
+        }.isEmpty)
         XCTAssertEqual(Array(selected.devices.keys), [1])
         XCTAssertEqual(Array(selected.disks.keys), [1])
         XCTAssertTrue(selected.operations.isEmpty)
@@ -67,17 +78,18 @@ final class SelectionTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let settings = Settings(directory: directory)
-        XCTAssertNil(try settings.read())
-        try settings.save(2)
-        XCTAssertEqual(try settings.read(), 2)
+        XCTAssertNil(try settings.read().port)
+        try settings.save(.init(port: 2))
+        XCTAssertEqual(try settings.read().port, 2)
         let once = try Options(["watch", "--port", "all", "--seconds", "2", "--all", "--json"])
         XCTAssertTrue(once.portSpecified && once.port == nil && once.json && once.individual)
         XCTAssertEqual(once.seconds, 2)
         XCTAssertEqual(try Options(["list", "--connected", "--port", "3"]).port, 3)
-        XCTAssertEqual(try settings.read(), 2)
-        try settings.save(nil)
-        XCTAssertNil(try settings.read())
-        for bad in ["{\"port\":0}", "{\"ports\":2}", "garbage"] {
+        XCTAssertEqual(try settings.read().port, 2)
+        try settings.save(.init())
+        XCTAssertNil(try settings.read().port)
+        for bad in ["{\"port\":0}", "{\"ports\":2}", "{\"port\":null}", "{\"port\":true}", "garbage",
+                    "{\"demo\":null}", "{\"demo\":1}", "{\"demo\":\"on\"}", "{\"demo\":false,\"other\":0}"] {
             try Data(bad.utf8).write(to: settings.url)
             XCTAssertThrowsError(try settings.read())
         }
@@ -87,19 +99,42 @@ final class SelectionTests: XCTestCase {
         }
     }
 
+    func testDemoRequiresOptInAndPreservesExistingPort() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = Settings(directory: directory)
+        XCTAssertNotEqual(try settings.read().demo, true)
+        try settings.save(.init(port: 2))
+        let enabled = try settings.configure(Options(["config", "--demo", "on"]))
+        XCTAssertEqual(enabled, .init(port: 2, demo: true))
+        XCTAssertEqual(try settings.configure(Options(["config", "--port", "3"])), .init(port: 3, demo: true))
+        _ = try settings.configure(Options(["config", "--demo", "off"]))
+        XCTAssertEqual(try settings.read(), .init(port: 3, demo: false))
+        let reset = try settings.configure(Options(["config", "--port", "all"]))
+        XCTAssertEqual(reset, .init(demo: false))
+        XCTAssertTrue(try Options([]).individual)
+        XCTAssertTrue(try Options(["watch", "--packets"]).individual)
+        XCTAssertFalse(try Options(["watch", "--summary"]).individual)
+        for args in [["config", "--demo"], ["config", "--demo", "yes"], ["watch", "--demo", "on"],
+                     ["config", "--demo", "off", "--demo", "on"], ["--summary", "--packets"],
+                     ["--summary", "--all"], ["read", "file", "--summary"], ["demo", "--packets"]] {
+            XCTAssertThrowsError(try Options(args))
+        }
+    }
+
     func testBrokenLinkAndOversizedSettingsNeverSelectAllPorts() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let settings = Settings(directory: directory)
-        try settings.save(2)
+        try settings.save(.init(port: 2))
         try Data(("{}" + String(repeating: " ", count: 4096)).utf8).write(to: settings.url)
         XCTAssertThrowsError(try settings.read())
         try FileManager.default.removeItem(at: settings.url)
         try FileManager.default.createSymbolicLink(at: settings.url,
                                                    withDestinationURL: directory.appendingPathComponent("missing"))
         XCTAssertThrowsError(try settings.read())
-        try settings.save(2)
-        XCTAssertEqual(try settings.read(), 2)
+        try settings.save(.init(port: 2))
+        XCTAssertEqual(try settings.read().port, 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("missing").path))
     }
 

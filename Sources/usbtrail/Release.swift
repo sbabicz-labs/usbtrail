@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 struct Release: Decodable {
-    static let installed = "v1.1.0"
+    static let installed = "v1.2.0"
     static let repository = "https://github.com/sbabicz-labs/usbtrail"
     // The ID stays with the repository even if someone else later acquires the name.
     static let api = "https://api.github.com/repositories/1509111497"

@@ -4,6 +4,10 @@ import Foundation
 final class Capture {
     private let handle: OpaquePointer
     private var decoder = Transfers()
+    private var sequence: UInt64 = 0
+    private var interfaceName: String?
+    private var link = DLT_USB_DARWIN
+    var isAnalyzer: Bool { link != DLT_USB_DARWIN }
     private static let limit = 4096
 
     static func interfaces() throws -> [String] {
@@ -26,9 +30,10 @@ final class Capture {
     init(file: String) throws {
         var error = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
         guard let capture = pcap_open_offline(file, &error) else { throw Failure(clean(String(cString: error))) }
-        guard pcap_datalink(capture) == DLT_USB_DARWIN else {
+        link = pcap_datalink(capture)
+        guard [DLT_USB_DARWIN, DLT_USB_2_0, 293, 294, 295].contains(link) else {
             pcap_close(capture)
-            throw Failure("Expected a Darwin USB capture (link type 266)")
+            throw Failure("Expected Darwin USB (266) or USB 2.0 analyzer packets (288, 293–295)")
         }
         handle = capture
     }
@@ -47,6 +52,7 @@ final class Capture {
 
     init(interface: String, summarize: Bool) throws {
         decoder.summarize = summarize
+        interfaceName = interface
         var error = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
         guard let capture = pcap_open_live(interface, Int32(Self.limit), 0, 50, &error) else {
             throw Failure(clean(String(cString: error)))
@@ -63,7 +69,7 @@ final class Capture {
     }
 
     func restrictToPorts(_ roots: Set<UInt32>) throws {
-        guard !roots.isEmpty else { throw Failure("Cannot capture without a USB-C route") }
+        guard !isAnalyzer, !roots.isEmpty else { throw Failure("Cannot capture without a USB-C route") }
         // locationID is little endian. Match the bus and first hub tier, including downstream devices.
         let expression = roots.sorted().map {
             "(link[27] = \($0 >> 24) and (link[26] & 240) = \(($0 >> 16) & 240))"
@@ -89,13 +95,24 @@ final class Capture {
             guard status == 1, let meta = header?.pointee, let data else {
                 throw Failure(clean(String(cString: pcap_geterr(handle))))
             }
+            guard meta.caplen <= meta.len, (0...253_402_300_799).contains(meta.ts.tv_sec),
+                  (0..<1_000_000).contains(meta.ts.tv_usec) else { throw Failure("Invalid pcap record") }
+            sequence += 1
+            count += 1
+            let micros = Int64(meta.ts.tv_sec) * 1_000_000 + Int64(meta.ts.tv_usec)
+            let record = Event.Record(number: sequence, timestampMicros: micros, capturedBytes: meta.caplen,
+                                      originalBytes: meta.len, interface: interfaceName)
+            let date = Date(timeIntervalSince1970: Double(micros) / 1_000_000)
+            if isAnalyzer {
+                let packet = UnsafeBufferPointer(start: data, count: Int(meta.caplen))
+                emit(Packet.decode(packet, link: link, record: record), date)
+                continue
+            }
             var size = min(Int(meta.caplen), Self.limit)
             // Bulk, interrupt and isochronous data need only the transport header.
             if size >= 32, data[31] != 0 { size = min(size, max(32, Int(data[2]))) }
             let bytes = Array(UnsafeBufferPointer(start: data, count: size))
-            let date = Date(timeIntervalSince1970: Double(meta.ts.tv_sec) + Double(meta.ts.tv_usec) / 1_000_000)
-            for event in try decoder.decode(bytes, on: state) { emit(event, date) }
-            count += 1
+            for event in try decoder.decode(bytes, on: state, record: record) { emit(event, date) }
         }
         return count
     }

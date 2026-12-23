@@ -1,3 +1,4 @@
+import CPCap
 import Foundation
 import IOKit
 
@@ -27,19 +28,47 @@ private func services(_ name: String, _ read: (io_object_t, Properties) -> Void)
     }
 }
 
-private func interfaces(_ entry: io_object_t) -> Set<Function> {
+private func eachInterface(_ entry: io_object_t, visit: (io_object_t, Properties) -> Void) {
     var iterator: io_iterator_t = 0
-    guard IORegistryEntryGetChildIterator(entry, kIOServicePlane, &iterator) == KERN_SUCCESS else { return [] }
+    guard IORegistryEntryGetChildIterator(entry, kIOServicePlane, &iterator) == KERN_SUCCESS else { return }
     defer { IOObjectRelease(iterator) }
-    var found = Set<Function>()
     while case let child = IOIteratorNext(iterator), child != 0 {
         defer { IOObjectRelease(child) }
-        guard IOObjectConformsTo(child, "IOUSBHostInterface") != 0,
-              let values = properties(child), let code = values["bInterfaceClass"] as? Int else { continue }
+        if IOObjectConformsTo(child, "IOUSBHostInterface") != 0, let values = properties(child) {
+            visit(child, values)
+        }
+    }
+}
+
+private func interfaces(_ entry: io_object_t) -> Set<Function> {
+    var found = Set<Function>()
+    eachInterface(entry) { _, values in
+        guard let code = values["bInterfaceClass"] as? Int else { return }
         found.insert(Function(code, values["bInterfaceSubClass"] as? Int ?? 0,
                               values["bInterfaceProtocol"] as? Int ?? 0))
     }
     return found
+}
+
+func endpoints(for id: UInt64) -> [Endpoint] {
+    let entry = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(id))
+    guard entry != 0 else { return [] }
+    defer { IOObjectRelease(entry) }
+    // IOKit can return the entire device's endpoints on each interface.
+    var found = [UInt8: Endpoint]()
+    var rows = [USBTrailEndpoint](repeating: USBTrailEndpoint(), count: 30)
+    eachInterface(entry) { child, values in
+        guard let alternate = values["bAlternateSetting"] as? UInt8 else { return }
+        let count = rows.withUnsafeMutableBufferPointer {
+            usbtrailEndpoints(child, alternate, $0.baseAddress, $0.count)
+        }
+        for row in rows.prefix(count) {
+            found[row.address] = Endpoint(address: row.address, type: Endpoint.types[Int(row.type)],
+                                          maxPacketBytes: row.maxPacket & 0x7ff, interval: row.interval,
+                                          direction: row.address & 0x80 == 0 ? "OUT" : "IN")
+        }
+    }
+    return found.values.sorted { $0.address < $1.address }
 }
 
 extension Device {

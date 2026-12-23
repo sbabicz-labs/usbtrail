@@ -54,6 +54,57 @@ final class TransferTests: XCTestCase {
         XCTAssertTrue(getStatus[0].detail.hasSuffix("GET_STATUS"))
     }
 
+    func testPacketTimingIsBoundToThePipeAndConsumedOnce() throws {
+        let first = Event.Record(number: 42, timestampMicros: 100, capturedBytes: 40, originalBytes: 40)
+        let last = Event.Record(number: 45, timestampMicros: 147, capturedBytes: 42, originalBytes: 44)
+        var submit = frame([], endpointType: 2)
+        submit[4] = 64
+        let request = try decoder.decode(submit, on: state, record: first)[0]
+        XCTAssertEqual(request.transfer?.endpointAddress, 0x82)
+        XCTAssertEqual(request.transfer?.speed, "super")
+        XCTAssertEqual(request.record?.number, 42)
+        var other = submit
+        other[30] = 2
+        _ = try decoder.decode(other, on: state, record: last)
+        let reply = frame([0, 0], reply: true, endpointType: 2)
+        let event = try decoder.decode(reply, on: state, record: last)[0]
+        XCTAssertEqual(event.transfer?.submittedRecord, 42)
+        XCTAssertEqual(event.transfer?.requestedBytes, 64)
+        XCTAssertEqual(event.transfer?.bytes, 2)
+        XCTAssertEqual(event.transfer?.elapsedMicroseconds, 47)
+        XCTAssertTrue(event.detail.contains("truncated 42/44 B"))
+        XCTAssertTrue(event.detail.contains("#42 +47 µs"))
+        XCTAssertNil(try decoder.decode(reply, on: state, record: last)[0].transfer?.submittedRecord)
+        other[3] = 1
+        other[8] = 3
+        let failure = try decoder.decode(other, on: state, record: first)[0]
+        XCTAssertEqual(failure.kind, .error)
+        XCTAssertEqual(failure.transfer?.submittedRecord, 45)
+        XCTAssertNil(failure.transfer?.elapsedMicroseconds)
+    }
+
+    func testSetupFieldsAndRedaction() throws {
+        let standard = frame([128, 6, 0, 1, 0, 0, 18, 0])
+        let event = try decoder.decode(standard, on: state)[0]
+        let setup = try XCTUnwrap(event.transfer?.setup)
+        XCTAssertEqual(setup.fields, "bm=80 req=06 val=0100 idx=0000 len=18")
+        for code: UInt8 in [0x21, 0x40, 0xc0, 0xe0] {
+            let other = frame([code, 7, 0x34, 0x12, 0x78, 0x56, 0x10, 1])
+            let row = try decoder.decode(other, on: state)[0]
+            let fields = try XCTUnwrap(row.transfer?.setup)
+            XCTAssertEqual(fields.wLength, 272)
+            XCTAssertNil(fields.wValue)
+            XCTAssertNil(fields.wIndex)
+            let json = try XCTUnwrap(String(data: JSONEncoder().encode(row), encoding: .utf8))
+            XCTAssertFalse(json.contains("wIndex"))
+            XCTAssertFalse(json.contains("wValue"))
+            XCTAssertFalse(json.contains("4660"))
+        }
+        var iso = frame([], reply: true, endpointType: 1)
+        iso[12] = 8
+        XCTAssertEqual(try decoder.decode(iso, on: state)[0].transfer?.isoFrames, 8)
+    }
+
     func testTruncationAndBadHeaders() throws {
         let packet = frame([128, 6, 0, 1, 0, 0, 18, 0])
         for end in 0..<packet.count {
@@ -112,6 +163,9 @@ final class TransferTests: XCTestCase {
         let count = try capture.drain(on: state) { event, date in
             XCTAssertEqual(event.kind, .complete)
             XCTAssertEqual(event.detail, "BULK IN ep2 · 0 B")
+            XCTAssertEqual(event.record?.capturedBytes, 32)
+            XCTAssertEqual(event.record?.originalBytes, 32)
+            XCTAssertEqual(event.record?.timestampMicros, 1_000_000)
             XCTAssertEqual(date.timeIntervalSince1970, 1)
         }
         XCTAssertEqual(count, 1)
