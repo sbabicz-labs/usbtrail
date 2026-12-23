@@ -159,4 +159,8 @@ python3 scripts/sbom.py v1.1.0 > .build/dist/usbtrail.cdx.json
 
 ## Feedback
 
-[Open an issue](https://github.com/sbabicz-labs/usbtrail/issues/new/choose) to report a problem or suggest a change. Please leave out captures, private device names and serial numbers. Pull requests and patches are closed.
+Public issues and pull requests are closed. Keep captures, private device names and serial numbers private.
+
+## License
+
+[MIT](LICENSE)

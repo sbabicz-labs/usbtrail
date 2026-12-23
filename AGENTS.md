@@ -13,4 +13,4 @@ Use `usbtrail --version --json` offline. For a requested update check use `usbtr
 
 For code changes, run `swift test -Xswiftc -warnings-as-errors`. Exercise config commands with a temporary `XDG_CONFIG_HOME`. Keep live filters scoped to the selected connector, including hub descendants. Test missing routes and malformed captures. Keep raw captures, private identifiers and local binaries out of Git.
 
-Public feedback goes through Issues. Do not submit patches or open pull requests.
+Public issues and pull requests are closed.

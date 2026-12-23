@@ -13,7 +13,7 @@ jobs:
     name: CodeQL extended security checks
     if: github.repository == 'sbabicz-labs/usbtrail' && github.ref == 'refs/heads/main'
     # CodeQL needs a traced Swift build, which requires macOS 26 and Xcode 26.
-    runs-on: nscloud-macos-tahoe-arm64-6x14
+    runs-on: nscloud-macos-tahoe-arm64-4x7
     timeout-minutes: 20
     steps:
       - name: Verify the Apple toolchain and check out the selected commit
