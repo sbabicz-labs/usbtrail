@@ -1,0 +1,14 @@
+# usbtrail for agents
+
+For USB inspection, follow [.agents/skills/usbtrail/SKILL.md](.agents/skills/usbtrail/SKILL.md). This is a native macOS CLI. Use the commands below from a trusted checkout on the Mac you are inspecting.
+
+```sh
+swift build -c release
+.build/release/usbtrail list --connected --json
+```
+
+Use `list --json` to include empty ports. Pass the selected physical port to `watch --port 2 --seconds 10 --json`. Use `demo --json` for a hardware-free example. Do not change a saved preference for a one-time request.
+
+For code changes, run `swift test -Xswiftc -warnings-as-errors`. Exercise config commands with a temporary `XDG_CONFIG_HOME`. Keep live filters scoped to the selected connector, including hub descendants. Test missing routes and malformed captures. Keep raw captures, private identifiers and local binaries out of Git.
+
+Public feedback goes through Issues. Do not submit patches or open pull requests.

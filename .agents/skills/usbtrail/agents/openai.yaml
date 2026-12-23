@@ -1,0 +1,4 @@
+interface:
+  display_name: "usbtrail"
+  short_description: "Inspect USB-C ports and USB transfers on a Mac"
+  default_prompt: "Use $usbtrail to list connected USB-C ports and explain any unexpected device functions."
