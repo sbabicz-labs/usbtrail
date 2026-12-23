@@ -16,6 +16,8 @@ jobs:
     if: github.repository == 'sbabicz-labs/usbtrail'
     runs-on: nscloud-macos-goldengate-arm64-6x14
     timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - name: Check out the exact public commit
         run: |
@@ -26,22 +28,12 @@ jobs:
 
       - name: Verify the Swift compiler
         env:
-          SWIFTC_SHA256: c90fc92073e78cd2b3c65efcacf65acfaf4290b02f7a9d301853563b85f4a993
+          SWIFTC_SHA256: d54d5ca10dc4fcb4d29cab20630e176747659074f7bebe2f4c1dfc5cf45dd59e
         run: |
-          for app in /Applications/Xcode{_27.1,,_*}.app; do
-            test -d "$app" || continue
-            export DEVELOPER_DIR="$app/Contents/Developer"
-            compiler="$(xcrun --find swiftc)"
-            digest="$(shasum -a 256 "$compiler")"
-            echo "$digest"
-            if [[ "${digest%% *}" = "$SWIFTC_SHA256" ]]; then
-              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-              xcrun swift --version
-              exit 0
-            fi
-          done
-          echo "No installed Xcode matches the pinned Swift compiler" >&2
-          exit 1
+          compiler="$(xcrun --find swiftc)"
+          codesign --verify --strict '-R=anchor apple' "$compiler"
+          printf '%s  %s\n' "$SWIFTC_SHA256" "$compiler" | shasum -a 256 -c -
+          xcrun swift --version
 
       - name: Test and build a universal Mac executable
         run: |
